@@ -6,8 +6,11 @@ import "./styles.css";
 import {
   AssetPaths,
   ChestData,
+  ChestItem,
   ChestSummaryLite,
   LoadProgress,
+  MagicStorageNetwork,
+  MagicStorageSummary,
   TileHoverInfo,
   WorldAnalysis,
   WorldFileEntry,
@@ -27,10 +30,10 @@ app.innerHTML = `
         <option value="">Scanning worlds…</option>
       </select>
       <button id="btn-refresh" title="Rescan worlds folder">Rescan</button>
-      <button id="btn-reset" disabled>Reset</button>
-      <button id="btn-spawn" disabled>Spawn</button>
+      <button id="btn-reset" disabled title="Reset view (0 / R)">Reset</button>
+      <button id="btn-spawn" disabled title="Jump to spawn (S)">Spawn</button>
       <div class="divider"></div>
-      <button id="tog-sidebar" class="toggle-btn active">Sidebar</button>
+      <button id="tog-sidebar" class="toggle-btn active" title="Toggle sidebar (B)">Sidebar</button>
       <button id="tog-biomes" class="toggle-btn active">Biomes</button>
       <button id="tog-markers" class="toggle-btn active">Markers</button>
       <button id="tog-chests" class="toggle-btn active">Chests</button>
@@ -45,7 +48,7 @@ app.innerHTML = `
           <button class="tab-btn" data-tab="chests">Chests</button>
         </div>
         <div class="sidebar-search hidden" id="sidebar-search-wrap">
-          <input id="sidebar-search" type="text" placeholder="Search chests or item names…" />
+          <input id="sidebar-search" type="text" placeholder="Search chests, storage, or items…" />
         </div>
         <div class="chip-row hidden" id="marker-chips"></div>
         <div class="sidebar-scroll" id="sidebar-content">
@@ -54,6 +57,7 @@ app.innerHTML = `
       </aside>
       <main class="viewport-wrap">
         <canvas id="map-canvas"></canvas>
+        <div class="zoom-hud hidden" id="zoom-hud"></div>
         <div class="empty-state" id="empty-state">
           <div class="empty-card">
             <h2>Open a Terraria World</h2>
@@ -77,7 +81,10 @@ app.innerHTML = `
             <div class="drawer-title" id="chest-title">Chest</div>
             <div class="drawer-sub" id="chest-sub">(0, 0)</div>
           </div>
-          <button id="btn-chest-close">Close</button>
+          <button id="btn-chest-close" title="Close (Esc)">Close</button>
+        </div>
+        <div class="drawer-search hidden" id="drawer-search-wrap">
+          <input id="drawer-search" type="text" placeholder="Filter storage items…" />
         </div>
         <div class="chest-grid" id="chest-grid"></div>
         <div class="chest-hover-detail" id="chest-hover-detail">Hover an item slot for details.</div>
@@ -131,9 +138,12 @@ const sidebarContent = document.getElementById("sidebar-content") as HTMLDivElem
 const chestDrawer = document.getElementById("chest-drawer") as HTMLElement;
 const chestTitle = document.getElementById("chest-title") as HTMLDivElement;
 const chestSub = document.getElementById("chest-sub") as HTMLDivElement;
+const drawerSearchWrap = document.getElementById("drawer-search-wrap") as HTMLDivElement;
+const drawerSearch = document.getElementById("drawer-search") as HTMLInputElement;
 const chestGrid = document.getElementById("chest-grid") as HTMLDivElement;
 const chestHoverDetail = document.getElementById("chest-hover-detail") as HTMLDivElement;
 const btnChestClose = document.getElementById("btn-chest-close") as HTMLButtonElement;
+const zoomHud = document.getElementById("zoom-hud") as HTMLDivElement;
 const settingsModal = document.getElementById("settings-modal") as HTMLDivElement;
 const btnSettingsClose = document.getElementById("btn-settings-close") as HTMLButtonElement;
 const btnSettingsSave = document.getElementById("btn-settings-save") as HTMLButtonElement;
@@ -156,6 +166,8 @@ let detectedWorlds: WorldFileEntry[] = [];
 let currentWorld: WorldSummary | null = null;
 let analysis: WorldAnalysis | null = null;
 let chests: ChestSummaryLite[] = [];
+let magicStorage: MagicStorageSummary[] = [];
+let activeStorageNetwork: MagicStorageNetwork | null = null;
 let activeTab: "biomes" | "bosses" | "chests" = "biomes";
 let activeMarkerCategory = "All";
 let showBiomes = true;
@@ -163,10 +175,26 @@ let showMarkers = true;
 let showChests = true;
 let hoverSeq = 0;
 let lastTileKey = "";
+let storageRenderSeq = 0;
 
-const viewport = new MapViewport(canvas, handleHover, (chestIndex) => {
-  void openChestInspector(chestIndex);
-});
+const viewport = new MapViewport(
+  canvas,
+  handleHover,
+  (chestIndex) => void openChestInspector(chestIndex),
+  (storageIndex) => void openMagicStorageInspector(storageIndex),
+  updateZoomHud
+);
+
+function updateZoomHud(zoom: number): void {
+  if (!currentWorld) {
+    zoomHud.classList.add("hidden");
+    return;
+  }
+  const isSprites = zoom >= 4.0;
+  const label = isSprites ? `<strong class="lod-sprites">Sprites</strong>` : `<strong>Overview</strong>`;
+  zoomHud.innerHTML = `${label}<span>${zoom.toFixed(zoom >= 4 ? 1 : 2)} px/tile</span><span>Keys: R · S · B · +/- · Esc</span>`;
+  zoomHud.classList.remove("hidden");
+}
 
 function showToast(msg: string): void {
   errorToast.textContent = msg;
@@ -309,9 +337,16 @@ function renderSidebar(): void {
     return;
   }
 
-  // Chests tab
+  // Chests & Magic Storage tab
   const q = sidebarSearch.value.trim().toLowerCase();
-  const filtered = q
+  const filteredMs = q
+    ? magicStorage.filter(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m.itemNames.some((n) => n.toLowerCase().includes(q))
+      )
+    : magicStorage;
+  const filteredChests = q
     ? chests.filter(
         (c) =>
           c.name.toLowerCase().includes(q) ||
@@ -319,7 +354,26 @@ function renderSidebar(): void {
       )
     : chests;
 
-  const html = filtered
+  let msSection = "";
+  if (magicStorage.length > 0) {
+    const msHtml = filteredMs
+      .map(
+        (m) => `
+        <button class="list-item" data-ms-idx="${m.index}">
+          <span class="swatch" style="background:#b980ff"></span>
+          <div class="item-body">
+            <div class="item-title modded">${escapeHtml(m.name)}</div>
+            <div class="item-sub">(${m.heartX}, ${m.heartY}) · ${m.unitCount} units · ${m.uniqueItems} unique</div>
+          </div>
+        </button>`
+      )
+      .join("");
+    msSection =
+      `<div class="section-label">Magic Storage (${filteredMs.length}/${magicStorage.length})</div>` +
+      msHtml;
+  }
+
+  const chestHtml = filteredChests
     .slice(0, 200)
     .map(
       (c) => `
@@ -332,8 +386,20 @@ function renderSidebar(): void {
       </button>`
     )
     .join("");
+
   sidebarContent.innerHTML =
-    `<div class="section-label">Chests (${filtered.length}/${chests.length})</div>` + html;
+    msSection +
+    `<div class="section-label">Chests (${filteredChests.length}/${chests.length})</div>` +
+    chestHtml;
+
+  sidebarContent.querySelectorAll<HTMLButtonElement>("[data-ms-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.msIdx);
+      const m = magicStorage.find((x) => x.index === idx);
+      if (m) viewport.animateTo(m.heartX + 1, m.heartY + 1, 14);
+      void openMagicStorageInspector(idx);
+    });
+  });
   sidebarContent.querySelectorAll<HTMLButtonElement>("[data-chest-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const idx = Number(btn.dataset.chestIdx);
@@ -344,8 +410,25 @@ function renderSidebar(): void {
   });
 }
 
+function bindSlotHovers(items: ChestItem[]): void {
+  chestGrid.querySelectorAll<HTMLDivElement>("[data-item-idx]").forEach((el) => {
+    el.addEventListener("mouseenter", () => {
+      const it = items[Number(el.dataset.itemIdx)];
+      if (!it) return;
+      const fullName = it.prefix ? `${it.prefix} ${it.displayName}` : it.displayName;
+      const modBadge =
+        it.modName !== "Terraria"
+          ? `<span style="color:var(--modded)">[${escapeHtml(it.modName)}]</span> `
+          : "";
+      chestHoverDetail.innerHTML = `<strong>${modBadge}${escapeHtml(fullName)}</strong><div class="drawer-sub">Stack: ${it.stack.toLocaleString()}</div>`;
+    });
+  });
+}
+
 async function openChestInspector(index: number): Promise<void> {
   try {
+    activeStorageNetwork = null;
+    drawerSearchWrap.classList.add("hidden");
     const chest = await invoke<ChestData>("get_chest_detail", { index });
     chestTitle.textContent = chest.name || `Chest #${chest.index}`;
     chestSub.textContent = `(${chest.x}, ${chest.y}) · ${chest.items.length}/40 slots used`;
@@ -357,14 +440,16 @@ async function openChestInspector(index: number): Promise<void> {
       ? await invoke<Record<string, string>>("get_item_icons", { keys })
       : {};
 
-    const bySlot = new Map(chest.items.map((i) => [i.slot, i]));
+    const bySlot = new Map<number, { item: ChestItem; idx: number }>();
+    chest.items.forEach((item, idx) => bySlot.set(item.slot, { item, idx }));
     const cells: string[] = [];
     for (let slot = 0; slot < 40; slot++) {
-      const item = bySlot.get(slot);
-      if (!item) {
+      const entry = bySlot.get(slot);
+      if (!entry) {
         cells.push(`<div class="chest-slot"></div>`);
         continue;
       }
+      const { item, idx } = entry;
       const isModded = item.modName !== "Terraria";
       const iconUrl = icons[item.iconKey];
       const inner = iconUrl
@@ -372,23 +457,61 @@ async function openChestInspector(index: number): Promise<void> {
         : `<span class="slot-fallback">${escapeHtml(item.displayName.slice(0, 12))}</span>`;
       const stack = item.stack > 1 ? `<span class="slot-stack">${item.stack}</span>` : "";
       cells.push(
-        `<div class="chest-slot ${isModded ? "modded" : ""}" data-slot="${slot}">${inner}${stack}</div>`
+        `<div class="chest-slot ${isModded ? "modded" : ""}" data-item-idx="${idx}">${inner}${stack}</div>`
       );
     }
     chestGrid.innerHTML = cells.join("");
+    bindSlotHovers(chest.items);
+  } catch (err) {
+    showToast(String(err));
+  }
+}
 
-    chestGrid.querySelectorAll<HTMLDivElement>("[data-slot]").forEach((el) => {
-      el.addEventListener("mouseenter", () => {
-        const it = bySlot.get(Number(el.dataset.slot));
-        if (!it) return;
-        const fullName = it.prefix ? `${it.prefix} ${it.displayName}` : it.displayName;
-        const modBadge =
-          it.modName !== "Terraria"
-            ? `<span style="color:var(--modded)">[${escapeHtml(it.modName)}]</span> `
-            : "";
-        chestHoverDetail.innerHTML = `<strong>${modBadge}${escapeHtml(fullName)}</strong><div class="drawer-sub">Stack: ${it.stack} · Slot ${it.slot + 1}</div>`;
-      });
-    });
+async function renderMagicStorageGrid(): Promise<void> {
+  const net = activeStorageNetwork;
+  if (!net) return;
+  const seq = ++storageRenderSeq;
+  const q = drawerSearch.value.trim().toLowerCase();
+  const filtered = q
+    ? net.items.filter(
+        (i) =>
+          i.displayName.toLowerCase().includes(q) ||
+          i.modName.toLowerCase().includes(q) ||
+          (i.prefix?.toLowerCase().includes(q) ?? false)
+      )
+    : net.items;
+  const visible = filtered.slice(0, 120);
+  chestSub.textContent = `(${net.heartX}, ${net.heartY}) · ${net.unitCount} units · showing ${visible.length}/${filtered.length}`;
+
+  const keys = [...new Set(visible.map((i) => i.iconKey))];
+  const icons = keys.length
+    ? await invoke<Record<string, string>>("get_item_icons", { keys })
+    : {};
+  if (seq !== storageRenderSeq) return;
+
+  const cells = visible.map((item, idx) => {
+    const isModded = item.modName !== "Terraria";
+    const iconUrl = icons[item.iconKey];
+    const inner = iconUrl
+      ? `<img src="${iconUrl}" alt="${escapeHtml(item.displayName)}" />`
+      : `<span class="slot-fallback">${escapeHtml(item.displayName.slice(0, 12))}</span>`;
+    const stack = item.stack > 1 ? `<span class="slot-stack">${item.stack}</span>` : "";
+    return `<div class="chest-slot ${isModded ? "modded" : ""}" data-item-idx="${idx}">${inner}${stack}</div>`;
+  });
+  chestGrid.innerHTML = cells.join("");
+  bindSlotHovers(visible);
+}
+
+async function openMagicStorageInspector(index: number): Promise<void> {
+  try {
+    const net = await invoke<MagicStorageNetwork>("get_magic_storage_detail", { index });
+    activeStorageNetwork = net;
+    chestTitle.textContent = net.name;
+    drawerSearch.value = "";
+    drawerSearchWrap.classList.remove("hidden");
+    chestHoverDetail.textContent = `${net.items.length} unique item(s) · ${net.totalStack.toLocaleString()} total stack. Hover a slot for details.`;
+    chestDrawer.classList.remove("hidden");
+    await renderMagicStorageGrid();
   } catch (err) {
     showToast(String(err));
   }
@@ -416,20 +539,24 @@ async function openWorld(wldPath: string, twldPath: string | null): Promise<void
   setLoading(true, "Opening world…", 5);
   tooltip.classList.add("hidden");
   chestDrawer.classList.add("hidden");
+  activeStorageNetwork = null;
   lastTileKey = "";
   try {
     const summary = await invoke<WorldSummary>("load_world", { wldPath, twldPath });
     setLoading(true, "Transferring overview texture…", 94);
-    const [overviewRaw, worldAnalysis, chestList] = await Promise.all([
+    const [overviewRaw, worldAnalysis, chestList, msList] = await Promise.all([
       invoke<ArrayBuffer>("get_overview"),
       invoke<WorldAnalysis>("get_world_analysis"),
       invoke<ChestSummaryLite[]>("get_chests"),
+      invoke<MagicStorageSummary[]>("get_magic_storage"),
     ]);
 
     analysis = worldAnalysis;
     chests = chestList;
+    magicStorage = msList;
     activeMarkerCategory = "All";
 
+    currentWorld = summary;
     await viewport.setOverview(new Uint8Array(overviewRaw), summary.width, summary.height);
     viewport.setOverlays({
       showBiomes,
@@ -438,9 +565,9 @@ async function openWorld(wldPath: string, twldPath: string | null): Promise<void
       biomes: analysis.biomes,
       markers: analysis.markers,
       chests,
+      magicStorage,
     });
 
-    currentWorld = summary;
     emptyState.classList.add("hidden");
     btnReset.disabled = false;
     btnSpawn.disabled = false;
@@ -517,7 +644,11 @@ async function handleHover(coords: HoverCoords | null): Promise<void> {
       `<div class="tooltip-row"><span class="tooltip-label">Liquid</span><span class="tooltip-value">${escapeHtml(info.liquidName)}</span></div>`
     );
   }
-  if (info.chestName) {
+  if (info.storageName) {
+    rows.push(
+      `<div class="tooltip-row"><span class="tooltip-label">Storage</span><span class="tooltip-value modded">${escapeHtml(info.storageName)} (${info.storageItems ?? 0} unique · click)</span></div>`
+    );
+  } else if (info.chestName) {
     rows.push(
       `<div class="tooltip-row"><span class="tooltip-label">Chest</span><span class="tooltip-value">${escapeHtml(info.chestName)} (${info.chestItems ?? 0} items · click)</span></div>`
     );
@@ -574,8 +705,14 @@ document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
 sidebarSearch.addEventListener("input", () => {
   if (activeTab === "chests") renderSidebar();
 });
+drawerSearch.addEventListener("input", () => {
+  if (activeStorageNetwork) void renderMagicStorageGrid();
+});
 
-btnChestClose.addEventListener("click", () => chestDrawer.classList.add("hidden"));
+btnChestClose.addEventListener("click", () => {
+  chestDrawer.classList.add("hidden");
+  activeStorageNetwork = null;
+});
 btnSettings.addEventListener("click", () => void openSettings());
 btnSettingsClose.addEventListener("click", () => settingsModal.classList.add("hidden"));
 settingsModal.addEventListener("click", (e) => {
@@ -601,6 +738,43 @@ btnClearCache.addEventListener("click", async () => {
     showToast(`Cleared ${removed} cached sprite file(s).`);
   } catch (err) {
     showToast(String(err));
+  }
+});
+
+// Keyboard shortcuts (ignored when typing in inputs/selects)
+window.addEventListener("keydown", (e) => {
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    if (e.key === "Escape") {
+      (e.target as HTMLElement).blur();
+    }
+    return;
+  }
+  switch (e.key.toLowerCase()) {
+    case "escape":
+      settingsModal.classList.add("hidden");
+      chestDrawer.classList.add("hidden");
+      activeStorageNetwork = null;
+      break;
+    case "r":
+    case "0":
+      if (currentWorld) viewport.fitWorld();
+      break;
+    case "s":
+      if (currentWorld) viewport.animateTo(currentWorld.spawnX, currentWorld.spawnY, 12);
+      break;
+    case "b": {
+      const hidden = sidebar.classList.toggle("hidden");
+      togSidebar.classList.toggle("active", !hidden);
+      break;
+    }
+    case "+":
+    case "=":
+      viewport.zoomBy(1.3);
+      break;
+    case "-":
+      viewport.zoomBy(1 / 1.3);
+      break;
   }
 });
 

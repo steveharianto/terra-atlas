@@ -379,6 +379,7 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
         mod_tiles: Vec::new(),
         mod_walls: Vec::new(),
         chests,
+        magic_storage: Vec::new(),
         used_mods: Vec::new(),
         calamity: None,
         has_twld: false,

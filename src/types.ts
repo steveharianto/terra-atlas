@@ -56,6 +56,8 @@ export interface TileHoverInfo {
   chestIndex: number | null;
   chestName: string | null;
   chestItems: number | null;
+  storageName: string | null;
+  storageItems: number | null;
   tileIsModded: boolean;
   wallIsModded: boolean;
 }
@@ -125,6 +127,27 @@ export interface ChestData {
   x: number;
   y: number;
   name: string;
+  items: ChestItem[];
+}
+
+export interface MagicStorageSummary {
+  index: number;
+  name: string;
+  heartX: number;
+  heartY: number;
+  unitCount: number;
+  uniqueItems: number;
+  totalStack: number;
+  itemNames: string[];
+}
+
+export interface MagicStorageNetwork {
+  index: number;
+  name: string;
+  heartX: number;
+  heartY: number;
+  unitCount: number;
+  totalStack: number;
   items: ChestItem[];
 }
 

@@ -78,4 +78,25 @@ fn analyze_real_world_if_provided() {
         icons.len(),
         keys.len()
     );
+
+    // Verify Magic Storage TileEntity parsing & icon extraction
+    if !world.magic_storage.is_empty() {
+        let ms = &world.magic_storage[0];
+        assert!(ms.unit_count > 0, "expected linked TEStorageUnit(s)");
+        assert!(!ms.items.is_empty(), "expected aggregated items in Magic Storage");
+        let ms_keys: Vec<String> = ms.items.iter().take(6).map(|i| i.icon_key.clone()).collect();
+        let ms_icons = sprites.get_item_icons(&ms_keys);
+        assert!(!ms_icons.is_empty(), "expected decoded Magic Storage item icons");
+        eprintln!(
+            "MAGIC STORAGE OK: '{}' at ({}, {}) | {} units, {} unique items, {} total stack | {}/{} icons",
+            ms.name,
+            ms.heart_x,
+            ms.heart_y,
+            ms.unit_count,
+            ms.items.len(),
+            ms.total_stack,
+            ms_icons.len(),
+            ms_keys.len()
+        );
+    }
 }

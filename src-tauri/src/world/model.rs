@@ -106,6 +106,31 @@ pub struct ChestSummaryLite {
     pub item_names: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MagicStorageNetwork {
+    pub index: usize,
+    pub name: String,
+    pub heart_x: i32,
+    pub heart_y: i32,
+    pub unit_count: usize,
+    pub total_stack: u64,
+    pub items: Vec<ChestItem>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MagicStorageSummary {
+    pub index: usize,
+    pub name: String,
+    pub heart_x: i32,
+    pub heart_y: i32,
+    pub unit_count: usize,
+    pub unique_items: usize,
+    pub total_stack: u64,
+    pub item_names: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VanillaBossFlags {
@@ -209,6 +234,7 @@ pub struct WorldData {
     pub mod_tiles: Vec<ModEntry>,
     pub mod_walls: Vec<ModEntry>,
     pub chests: Vec<ChestData>,
+    pub magic_storage: Vec<MagicStorageNetwork>,
     pub used_mods: Vec<String>,
     pub calamity: Option<CalamityMetadata>,
     pub has_twld: bool,
@@ -278,6 +304,14 @@ impl WorldData {
             .find(|c| (xi == c.x || xi == c.x + 1) && (yi == c.y || yi == c.y + 1))
     }
 
+    pub fn magic_storage_at(&self, x: u32, y: u32) -> Option<&MagicStorageNetwork> {
+        let xi = x as i32;
+        let yi = y as i32;
+        self.magic_storage
+            .iter()
+            .find(|m| (xi == m.heart_x || xi == m.heart_x + 1) && (yi == m.heart_y || yi == m.heart_y + 1))
+    }
+
     pub fn game_mode_label(&self) -> &'static str {
         match self.header.game_mode {
             0 => "Classic",
@@ -324,6 +358,8 @@ pub struct TileHoverInfo {
     pub chest_index: Option<usize>,
     pub chest_name: Option<String>,
     pub chest_items: Option<usize>,
+    pub storage_name: Option<String>,
+    pub storage_items: Option<usize>,
     pub tile_is_modded: bool,
     pub wall_is_modded: bool,
 }

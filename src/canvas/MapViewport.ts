@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { BiomeRegion, ChestSummaryLite, MapMarker } from "../types";
+import { BiomeRegion, ChestSummaryLite, MagicStorageSummary, MapMarker } from "../types";
 
 export interface HoverCoords {
   tileX: number;
@@ -15,6 +15,7 @@ export interface OverlayState {
   biomes: BiomeRegion[];
   markers: MapMarker[];
   chests: ChestSummaryLite[];
+  magicStorage: MagicStorageSummary[];
 }
 
 const CHUNK_SIZE = 32;
@@ -61,6 +62,7 @@ export class MapViewport {
     biomes: [],
     markers: [],
     chests: [],
+    magicStorage: [],
   };
 
   private isDragging = false;
@@ -74,12 +76,16 @@ export class MapViewport {
 
   private onHover: (coords: HoverCoords | null) => void;
   private onChestClick: (chestIndex: number) => void;
+  private onStorageClick?: (storageIndex: number) => void;
+  private onZoomChange?: (zoom: number) => void;
   private resizeObserver: ResizeObserver;
 
   constructor(
     canvas: HTMLCanvasElement,
     onHover: (coords: HoverCoords | null) => void,
-    onChestClick: (chestIndex: number) => void
+    onChestClick: (chestIndex: number) => void,
+    onStorageClick?: (storageIndex: number) => void,
+    onZoomChange?: (zoom: number) => void
   ) {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -87,6 +93,8 @@ export class MapViewport {
     this.ctx = ctx;
     this.onHover = onHover;
     this.onChestClick = onChestClick;
+    this.onStorageClick = onStorageClick;
+    this.onZoomChange = onZoomChange;
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement ?? canvas);
@@ -140,6 +148,15 @@ export class MapViewport {
     this.zoom = fitZoom;
     this.centerX = this.worldW / 2;
     this.centerY = this.worldH / 2;
+    this.onZoomChange?.(this.zoom);
+    this.dirty = true;
+  }
+
+  public zoomBy(factor: number): void {
+    if (!this.bitmap) return;
+    this.anim = null;
+    this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor));
+    this.onZoomChange?.(this.zoom);
     this.dirty = true;
   }
 
@@ -191,6 +208,23 @@ export class MapViewport {
     };
   }
 
+  private findNearestStorage(tileX: number, tileY: number): MagicStorageSummary | null {
+    if (!this.overlays.magicStorage.length) return null;
+    const maxDistTiles = Math.max(3, 12 / this.zoom);
+    let best: MagicStorageSummary | null = null;
+    let bestD2 = maxDistTiles * maxDistTiles;
+    for (const s of this.overlays.magicStorage) {
+      const dx = s.heartX + 1 - tileX;
+      const dy = s.heartY + 1 - tileY;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= bestD2) {
+        bestD2 = d2;
+        best = s;
+      }
+    }
+    return best;
+  }
+
   private findNearestChest(tileX: number, tileY: number): ChestSummaryLite | null {
     if (!this.overlays.chests.length) return null;
     const maxDistTiles = Math.max(2.5, 9 / this.zoom);
@@ -235,9 +269,14 @@ export class MapViewport {
           e.clientY <= rect.bottom
         ) {
           const { x, y } = this.screenToTile(e.clientX, e.clientY);
-          const chest = this.findNearestChest(x, y);
-          if (chest) {
-            this.onChestClick(chest.index);
+          const storage = this.findNearestStorage(x, y);
+          if (storage && this.onStorageClick) {
+            this.onStorageClick(storage.index);
+          } else {
+            const chest = this.findNearestChest(x, y);
+            if (chest) {
+              this.onChestClick(chest.index);
+            }
           }
         }
       }
@@ -296,6 +335,7 @@ export class MapViewport {
         const sy = e.clientY - rect.top;
         this.centerX = before.x - (sx - rect.width / 2) / this.zoom;
         this.centerY = before.y - (sy - rect.height / 2) / this.zoom;
+        this.onZoomChange?.(this.zoom);
         this.dirty = true;
       },
       { passive: false }
@@ -352,6 +392,7 @@ export class MapViewport {
         const lz0 = Math.log(this.anim.startZ);
         const lz1 = Math.log(this.anim.targetZ);
         this.zoom = Math.exp(lz0 + (lz1 - lz0) * ease);
+        this.onZoomChange?.(this.zoom);
         this.dirty = true;
         if (p >= 1) this.anim = null;
       }
@@ -425,7 +466,7 @@ export class MapViewport {
     const toSx = (tx: number) => dx + tx * this.zoom;
     const toSy = (ty: number) => dy + ty * this.zoom;
 
-    // 1. Chest pins
+    // 1. Chest & Magic Storage Heart pins
     if (this.overlays.showChests && this.overlays.chests.length > 0) {
       const sz = Math.max(4, Math.min(10, this.zoom * 1.4));
       ctx.fillStyle = "#f2c14e";
@@ -437,6 +478,19 @@ export class MapViewport {
         if (sx < -12 || sy < -12 || sx > cssW + 12 || sy > cssH + 12) continue;
         ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
         if (sz >= 5) ctx.strokeRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      }
+    }
+    if (this.overlays.magicStorage.length > 0) {
+      const sz = Math.max(7, Math.min(14, this.zoom * 2.0));
+      ctx.fillStyle = "#b980ff";
+      ctx.strokeStyle = "#140c24";
+      ctx.lineWidth = 1.5;
+      for (const s of this.overlays.magicStorage) {
+        const sx = toSx(s.heartX + 1);
+        const sy = toSy(s.heartY + 1);
+        if (sx < -16 || sy < -16 || sx > cssW + 16 || sy > cssH + 16) continue;
+        ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+        ctx.strokeRect(sx - sz / 2, sy - sz / 2, sz, sz);
       }
     }
 

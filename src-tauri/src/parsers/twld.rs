@@ -9,8 +9,8 @@ use thiserror::Error;
 
 use crate::world::vanilla_data::{vanilla_item_name, vanilla_prefix_name};
 use crate::world::{
-    format_pascal_case, CalamityMetadata, ChestItem, ModEntry, WorldData, MOD_TILE_BASE,
-    MOD_WALL_BASE,
+    format_pascal_case, CalamityMetadata, ChestItem, MagicStorageNetwork, ModEntry, WorldData,
+    MOD_TILE_BASE, MOD_WALL_BASE,
 };
 
 #[derive(Error, Debug)]
@@ -144,6 +144,70 @@ fn read_nbt_payload(cur: &mut Cursor<&[u8]>, tag: u8) -> Result<NbtValue, TwldEr
         }
         other => Err(TwldError::UnknownTag(other, cur.position().saturating_sub(1))),
     }
+}
+
+fn parse_nbt_item(im: &HashMap<String, NbtValue>, slot: u8) -> Option<ChestItem> {
+    let mod_name = im
+        .get("mod")
+        .and_then(NbtValue::as_str)
+        .unwrap_or("Terraria")
+        .to_string();
+    let stack = im.get("stack").and_then(NbtValue::as_i32).unwrap_or(1);
+    if stack <= 0 {
+        return None;
+    }
+
+    let prefix = if let Some(mp) = im.get("modPrefix").and_then(NbtValue::as_compound) {
+        mp.get("name").and_then(NbtValue::as_str).map(format_pascal_case)
+    } else {
+        im.get("prefix")
+            .and_then(NbtValue::as_i32)
+            .and_then(|p| vanilla_prefix_name(p as u8))
+            .map(ToString::to_string)
+    };
+
+    if mod_name == "Terraria" {
+        let id = im.get("id").and_then(NbtValue::as_i32).unwrap_or(0);
+        if id <= 0 {
+            return None;
+        }
+        let display = vanilla_item_name(id);
+        Some(ChestItem {
+            slot,
+            mod_name,
+            item_id: Some(id),
+            item_name: display.clone(),
+            display_name: display,
+            stack,
+            prefix,
+            icon_key: format!("v:{id}"),
+        })
+    } else {
+        let name = im
+            .get("name")
+            .and_then(NbtValue::as_str)
+            .unwrap_or("Unknown")
+            .to_string();
+        let display = format_pascal_case(&name);
+        let icon_key = format!("m:{mod_name}:{name}");
+        Some(ChestItem {
+            slot,
+            mod_name,
+            item_id: None,
+            item_name: name,
+            display_name: display,
+            stack,
+            prefix,
+            icon_key,
+        })
+    }
+}
+
+fn read_point16(map: &HashMap<String, NbtValue>, key: &str) -> Option<(i32, i32)> {
+    let pt = map.get(key)?.as_compound()?;
+    let x = pt.get("X").or_else(|| pt.get("x")).and_then(NbtValue::as_i32)?;
+    let y = pt.get("Y").or_else(|| pt.get("y")).and_then(NbtValue::as_i32)?;
+    Some((x, y))
 }
 
 /// Apply tModLoader `.twld` modded tile/wall overlay, modded chest items, and Calamity metadata.
@@ -320,56 +384,8 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
                     continue;
                 }
                 let slot_u8 = slot as u8;
-                let mod_name = im
-                    .get("mod")
-                    .and_then(NbtValue::as_str)
-                    .unwrap_or("Terraria")
-                    .to_string();
-                let stack = im.get("stack").and_then(NbtValue::as_i32).unwrap_or(1);
-
-                let prefix = if let Some(mp) = im.get("modPrefix").and_then(NbtValue::as_compound) {
-                    mp.get("name").and_then(NbtValue::as_str).map(format_pascal_case)
-                } else {
-                    im.get("prefix")
-                        .and_then(NbtValue::as_i32)
-                        .and_then(|p| vanilla_prefix_name(p as u8))
-                        .map(ToString::to_string)
-                };
-
-                let parsed = if mod_name == "Terraria" {
-                    let id = im.get("id").and_then(NbtValue::as_i32).unwrap_or(0);
-                    if id <= 0 {
-                        continue;
-                    }
-                    let display = vanilla_item_name(id);
-                    ChestItem {
-                        slot: slot_u8,
-                        mod_name,
-                        item_id: Some(id),
-                        item_name: display.clone(),
-                        display_name: display,
-                        stack,
-                        prefix,
-                        icon_key: format!("v:{id}"),
-                    }
-                } else {
-                    let name = im
-                        .get("name")
-                        .and_then(NbtValue::as_str)
-                        .unwrap_or("Unknown")
-                        .to_string();
-                    let display = format_pascal_case(&name);
-                    let icon_key = format!("m:{mod_name}:{name}");
-                    ChestItem {
-                        slot: slot_u8,
-                        mod_name,
-                        item_id: None,
-                        item_name: name,
-                        display_name: display,
-                        stack,
-                        prefix,
-                        icon_key,
-                    }
+                let Some(parsed) = parse_nbt_item(im, slot_u8) else {
+                    continue;
                 };
 
                 if let Some(existing) = chest.items.iter_mut().find(|it| it.slot == slot_u8) {
@@ -448,6 +464,142 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
         if found_cal {
             world.calamity = Some(cal);
         }
+    }
+
+    // 5. Extract Magic Storage networks from tileEntities
+    if let Some(te_list) = root.get("tileEntities").and_then(NbtValue::as_list) {
+        struct HeartInfo {
+            x: i32,
+            y: i32,
+            name: String,
+            unit_positions: Vec<(i32, i32)>,
+        }
+        struct UnitInfo {
+            x: i32,
+            y: i32,
+            center: Option<(i32, i32)>,
+            items: Vec<ChestItem>,
+        }
+
+        let mut hearts: Vec<HeartInfo> = Vec::new();
+        let mut units: Vec<UnitInfo> = Vec::new();
+
+        for te in te_list {
+            let Some(m) = te.as_compound() else {
+                continue;
+            };
+            if m.get("mod").and_then(NbtValue::as_str) != Some("MagicStorage") {
+                continue;
+            }
+            let te_name = m.get("name").and_then(NbtValue::as_str).unwrap_or("");
+            let tx = m.get("X").and_then(NbtValue::as_i32).unwrap_or(0);
+            let ty = m.get("Y").and_then(NbtValue::as_i32).unwrap_or(0);
+            let data = m.get("data").and_then(NbtValue::as_compound);
+
+            match te_name {
+                "TEStorageHeart" => {
+                    let custom_name = data
+                        .and_then(|d| d.get("name"))
+                        .and_then(NbtValue::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let mut unit_positions = Vec::new();
+                    if let Some(list) = data
+                        .and_then(|d| d.get("StorageUnits"))
+                        .and_then(NbtValue::as_list)
+                    {
+                        for p in list {
+                            if let Some(pm) = p.as_compound() {
+                                let ux = pm.get("X").or_else(|| pm.get("x")).and_then(NbtValue::as_i32);
+                                let uy = pm.get("Y").or_else(|| pm.get("y")).and_then(NbtValue::as_i32);
+                                if let (Some(ux), Some(uy)) = (ux, uy) {
+                                    unit_positions.push((ux, uy));
+                                }
+                            }
+                        }
+                    }
+                    hearts.push(HeartInfo {
+                        x: tx,
+                        y: ty,
+                        name: custom_name,
+                        unit_positions,
+                    });
+                }
+                "TEStorageUnit" => {
+                    let center = data.and_then(|d| read_point16(d, "Center"));
+                    let mut items = Vec::new();
+                    if let Some(ilist) = data
+                        .and_then(|d| d.get("Items"))
+                        .and_then(NbtValue::as_list)
+                    {
+                        for it in ilist {
+                            if let Some(im) = it.as_compound() {
+                                if let Some(parsed) = parse_nbt_item(im, 0) {
+                                    items.push(parsed);
+                                }
+                            }
+                        }
+                    }
+                    units.push(UnitInfo {
+                        x: tx,
+                        y: ty,
+                        center,
+                        items,
+                    });
+                }
+                _ => {}
+            }
+        }
+
+        let mut networks = Vec::with_capacity(hearts.len());
+        for (idx, h) in hearts.into_iter().enumerate() {
+            let mut unit_count = 0usize;
+            let mut total_stack = 0u64;
+            let mut agg: HashMap<(String, Option<String>), ChestItem> = HashMap::new();
+
+            for u in &units {
+                let linked = u.center == Some((h.x, h.y))
+                    || h.unit_positions.iter().any(|&pos| pos == (u.x, u.y));
+                if !linked {
+                    continue;
+                }
+                unit_count += 1;
+                for it in &u.items {
+                    total_stack += it.stack.max(0) as u64;
+                    let key = (it.icon_key.clone(), it.prefix.clone());
+                    if let Some(existing) = agg.get_mut(&key) {
+                        existing.stack = existing.stack.saturating_add(it.stack);
+                    } else {
+                        agg.insert(key, it.clone());
+                    }
+                }
+            }
+
+            let mut items: Vec<ChestItem> = agg.into_values().collect();
+            items.sort_by(|a, b| {
+                a.display_name
+                    .to_ascii_lowercase()
+                    .cmp(&b.display_name.to_ascii_lowercase())
+                    .then_with(|| b.stack.cmp(&a.stack))
+            });
+
+            networks.push(MagicStorageNetwork {
+                index: idx,
+                name: if h.name.is_empty() {
+                    format!("Storage Heart #{}", idx + 1)
+                } else {
+                    h.name
+                },
+                heart_x: h.x,
+                heart_y: h.y,
+                unit_count,
+                total_stack,
+                items,
+            });
+        }
+
+        world.magic_storage = networks;
     }
 
     world.has_twld = true;

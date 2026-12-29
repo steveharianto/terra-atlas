@@ -661,3 +661,51 @@ button.toggle-btn.active {
   min-height: 54px;
   background: #121721;
 }
+
+.drawer-search {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--panel-border);
+  flex-shrink: 0;
+}
+
+.drawer-search input {
+  width: 100%;
+  height: 28px;
+  background: #10151f;
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 0 9px;
+  font-size: 12px;
+  outline: none;
+}
+
+.drawer-search input:focus {
+  border-color: var(--modded);
+}
+
+.zoom-hud {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(14, 17, 24, 0.84);
+  border: 1px solid var(--panel-border);
+  color: var(--muted);
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.zoom-hud strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.zoom-hud .lod-sprites {
+  color: #7ee3a0;
+}

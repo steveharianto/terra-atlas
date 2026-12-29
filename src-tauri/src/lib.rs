@@ -21,8 +21,8 @@ use crate::render::chunks::{render_chunk_rgba, CHUNK_SIZE};
 use crate::render::overview::build_overview_rgba;
 use crate::world::analyzer::analyze_world;
 use crate::world::{
-    liquid_name, ChestData, ChestSummaryLite, TileHoverInfo, WorldAnalysis, WorldData,
-    WorldSummary, MOD_TILE_BASE, MOD_WALL_BASE,
+    liquid_name, ChestData, ChestSummaryLite, MagicStorageNetwork, MagicStorageSummary,
+    TileHoverInfo, WorldAnalysis, WorldData, WorldSummary, MOD_TILE_BASE, MOD_WALL_BASE,
 };
 
 struct AppState {
@@ -221,6 +221,44 @@ fn get_chest_detail(state: State<'_, AppState>, index: usize) -> Result<ChestDat
 }
 
 #[tauri::command]
+fn get_magic_storage(state: State<'_, AppState>) -> Result<Vec<MagicStorageSummary>, String> {
+    let guard = state.world.read().unwrap();
+    let world = guard.as_ref().ok_or_else(|| "No world loaded".to_string())?;
+    Ok(world
+        .magic_storage
+        .iter()
+        .map(|m| MagicStorageSummary {
+            index: m.index,
+            name: m.name.clone(),
+            heart_x: m.heart_x,
+            heart_y: m.heart_y,
+            unit_count: m.unit_count,
+            unique_items: m.items.len(),
+            total_stack: m.total_stack,
+            item_names: m
+                .items
+                .iter()
+                .map(|i| format!("{} {}", i.mod_name, i.display_name))
+                .collect(),
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn get_magic_storage_detail(
+    state: State<'_, AppState>,
+    index: usize,
+) -> Result<MagicStorageNetwork, String> {
+    let guard = state.world.read().unwrap();
+    let world = guard.as_ref().ok_or_else(|| "No world loaded".to_string())?;
+    world
+        .magic_storage
+        .get(index)
+        .cloned()
+        .ok_or_else(|| format!("Magic Storage network #{index} not found"))
+}
+
+#[tauri::command]
 async fn get_item_icons(
     state: State<'_, AppState>,
     keys: Vec<String>,
@@ -270,6 +308,7 @@ fn inspect_tile(state: State<'_, AppState>, x: u32, y: u32) -> Option<TileHoverI
     let world = guard.as_ref()?;
     let cell = world.tile_at(x, y)?;
     let chest = world.chest_at(x, y);
+    let storage = world.magic_storage_at(x, y);
 
     Some(TileHoverInfo {
         x,
@@ -287,6 +326,8 @@ fn inspect_tile(state: State<'_, AppState>, x: u32, y: u32) -> Option<TileHoverI
             }
         }),
         chest_items: chest.map(|c| c.item_count()),
+        storage_name: storage.map(|s| s.name.clone()),
+        storage_items: storage.map(|s| s.items.len()),
         tile_is_modded: cell.has_tile() && cell.tile_id >= MOD_TILE_BASE,
         wall_is_modded: cell.has_wall() && cell.wall_id >= MOD_WALL_BASE,
     })
@@ -310,6 +351,8 @@ pub fn run() {
             get_world_analysis,
             get_chests,
             get_chest_detail,
+            get_magic_storage,
+            get_magic_storage_detail,
             get_item_icons,
             render_chunk,
             inspect_tile,

@@ -508,6 +508,18 @@ pub fn analyze_world(world: &WorldData) -> WorldAnalysis {
         });
     }
 
+    for ms in &world.magic_storage {
+        markers.push(MapMarker {
+            id: format!("magic_storage_{}", ms.index),
+            name: ms.name.clone(),
+            category: "Magic Storage".into(),
+            detail: format!("{} storage unit(s) · {} unique item(s)", ms.unit_count, ms.items.len()),
+            x: ms.heart_x,
+            y: ms.heart_y,
+            color: [178, 128, 255],
+        });
+    }
+
     // Build boss progression checklist (Vanilla + Calamity)
     let vb = &world.header.vanilla_bosses;
     let mut bosses: Vec<BossStatus> = Vec::new();
