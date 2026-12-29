@@ -47,7 +47,9 @@ pub struct TmodArchive {
     pub header: TmodHeader,
     /// Lookup by `(category, lowercase_basename)` e.g. `("tiles", "voidstone")`.
     by_cat_name: HashMap<(String, String), TmodEntry>,
-    /// Fallback lookup by `lowercase_basename` when a mod puts sprites in an unexpected folder.
+    /// Lookup for non-item entries (e.g. `Components/StorageHeart.rawimg`) so tile/wall lookups never grab item icons.
+    by_non_item_name: HashMap<String, TmodEntry>,
+    /// Fallback lookup by `lowercase_basename` (used for item lookups).
     by_name: HashMap<String, TmodEntry>,
 }
 
@@ -137,6 +139,7 @@ impl TmodArchive {
 
         let mut cur_offset = f.stream_position()?;
         let mut by_cat_name: HashMap<(String, String), TmodEntry> = HashMap::new();
+        let mut by_non_item_name: HashMap<String, TmodEntry> = HashMap::new();
         let mut by_name: HashMap<String, TmodEntry> = HashMap::new();
 
         for (entry_path, uncomp, comp) in raw_entries {
@@ -166,11 +169,17 @@ impl TmodArchive {
                 is_rawimg,
             };
 
-            if let Some(cat) = classify_category(&norm_lower) {
+            let cat_opt = classify_category(&norm_lower);
+            if let Some(cat) = cat_opt {
                 let key = (cat.to_string(), basename.to_string());
                 // Prefer `.rawimg` over `.png` if both somehow exist
                 if !by_cat_name.contains_key(&key) || is_rawimg {
                     by_cat_name.insert(key, entry.clone());
+                }
+            }
+            if cat_opt != Some("items") {
+                if !by_non_item_name.contains_key(basename) || is_rawimg {
+                    by_non_item_name.insert(basename.to_string(), entry.clone());
                 }
             }
             if !by_name.contains_key(basename) {
@@ -186,6 +195,7 @@ impl TmodArchive {
                 mod_version,
             },
             by_cat_name,
+            by_non_item_name,
             by_name,
         })
     }
@@ -193,9 +203,40 @@ impl TmodArchive {
     pub fn find_sprite(&self, category: &str, name: &str) -> Option<&TmodEntry> {
         let cat = category.to_ascii_lowercase();
         let key_name = name.to_ascii_lowercase();
-        self.by_cat_name
-            .get(&(cat, key_name.clone()))
-            .or_else(|| self.by_name.get(&key_name))
+        let candidates: Vec<&str> = {
+            let mut v = vec![key_name.as_str()];
+            if let Some(s) = key_name.strip_suffix("unsafe") {
+                if !s.is_empty() {
+                    v.push(s);
+                }
+            }
+            if let Some(s) = key_name.strip_suffix("tile") {
+                if !s.is_empty() {
+                    v.push(s);
+                }
+            }
+            v
+        };
+
+        for cand in &candidates {
+            if let Some(e) = self.by_cat_name.get(&(cat.clone(), (*cand).to_string())) {
+                return Some(e);
+            }
+        }
+        if cat == "tiles" || cat == "walls" {
+            for cand in &candidates {
+                if let Some(e) = self.by_non_item_name.get(*cand) {
+                    return Some(e);
+                }
+            }
+            return None;
+        }
+        for cand in &candidates {
+            if let Some(e) = self.by_name.get(*cand) {
+                return Some(e);
+            }
+        }
+        None
     }
 
     pub fn extract_sprite(&self, entry: &TmodEntry) -> Result<SpriteSheet, TmodError> {

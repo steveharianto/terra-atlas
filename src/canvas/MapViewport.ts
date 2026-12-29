@@ -446,7 +446,11 @@ export class MapViewport {
           if (bmp) {
             this.chunkCache.delete(key);
             this.chunkCache.set(key, bmp);
-            ctx.drawImage(bmp, dx + cx * chunkScreenSize, dy + cy * chunkScreenSize, chunkScreenSize, chunkScreenSize);
+            const x0 = Math.floor(dx + cx * chunkScreenSize);
+            const y0 = Math.floor(dy + cy * chunkScreenSize);
+            const x1 = Math.floor(dx + (cx + 1) * chunkScreenSize);
+            const y1 = Math.floor(dy + (cy + 1) * chunkScreenSize);
+            ctx.drawImage(bmp, x0, y0, x1 - x0, y1 - y0);
           } else if (!this.inFlight.has(key)) {
             newQueue.push({ cx, cy, key, gen: this.worldGen });
           }

@@ -231,6 +231,8 @@ pub struct WorldData {
     pub header: WorldHeader,
     /// Row-major grid of length `width * height`, indexed `y * width + x`.
     pub tiles: Vec<TileCell>,
+    /// Vanilla `tileFrameImportant` bitset parsed from `.wld` header.
+    pub frame_important: Vec<bool>,
     pub mod_tiles: Vec<ModEntry>,
     pub mod_walls: Vec<ModEntry>,
     pub chests: Vec<ChestData>,

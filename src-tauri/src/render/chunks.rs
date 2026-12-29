@@ -71,10 +71,12 @@ pub fn render_chunk_rgba(
                             .get((cell.tile_id - MOD_TILE_BASE) as usize)
                             .map(|m| m.framed)
                             .unwrap_or(false)
-                            || cell.frame_x != 0
-                            || cell.frame_y != 0
                     } else {
-                        cell.frame_x != 0 || cell.frame_y != 0
+                        world
+                            .frame_important
+                            .get(cell.tile_id as usize)
+                            .copied()
+                            .unwrap_or(false)
                     };
 
                     let (sx, sy) = if is_framed {
@@ -143,13 +145,15 @@ fn clamp_frame(sheet: &SpriteSheet, fx: u32, fy: u32) -> (u32, u32) {
 }
 
 fn pick_wall_frame(sheet: &SpriteSheet, tx: u32, ty: u32) -> (u32, u32) {
-    // Terraria wall sheets commonly use 36px stride with interior fill starting around (36, 36).
-    let sx = 36 + ((tx + ty) % 3) * 36;
-    let sy = 36;
+    // Terraria wall sheets use 32x32 cells on a 36px stride; the solid 16x16 wall core sits at (+8, +8).
+    let sx = 36 + ((tx + ty) % 3) * 36 + 8;
+    let sy = 36 + 8;
     if sx + 16 <= sheet.width && sy + 16 <= sheet.height {
         (sx, sy)
-    } else if 36 + 16 <= sheet.width && 36 + 16 <= sheet.height {
-        (36, 36)
+    } else if 36 + 8 + 16 <= sheet.width && 36 + 8 + 16 <= sheet.height {
+        (36 + 8, 36 + 8)
+    } else if sheet.width >= 24 && sheet.height >= 24 {
+        (8, 8)
     } else {
         (0, 0)
     }

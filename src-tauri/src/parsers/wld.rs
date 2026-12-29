@@ -376,6 +376,7 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
     Ok(WorldData {
         header,
         tiles,
+        frame_important,
         mod_tiles: Vec::new(),
         mod_walls: Vec::new(),
         chests,

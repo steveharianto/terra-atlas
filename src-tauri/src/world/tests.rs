@@ -99,4 +99,27 @@ fn analyze_real_world_if_provided() {
             ms_keys.len()
         );
     }
+
+    // Verify v0.1.1 texture fixes: .twld frame byte order & Magic Storage tile sprites (not item icons)
+    if let Some(cell) = world.tile_at(1053, 2304) {
+        if let Some(name) = world.tile_display_name(cell.tile_id) {
+            if name == "CalamityMod:AshenChest" {
+                assert_eq!(cell.frame_x, 18, "AshenChest (1053,2304) frame_x should be 18");
+                assert_eq!(cell.frame_y, 18, "AshenChest (1053,2304) frame_y should be 18");
+                eprintln!("FRAME ORDER OK: AshenChest (1053,2304) -> frame=({}, {})", cell.frame_x, cell.frame_y);
+            }
+        }
+    }
+    for (idx, m) in world.mod_tiles.iter().enumerate() {
+        if m.mod_name == "MagicStorage" && m.name == "StorageHeart" {
+            let s = sprites.mod_tiles.get(&idx).expect("expected StorageHeart tile sprite");
+            assert_eq!((s.width, s.height), (36, 36), "StorageHeart should be 36x36 tile sheet, not 32x32 item icon");
+            eprintln!("MAGIC STORAGE SPRITE OK: StorageHeart -> {}x{}", s.width, s.height);
+        }
+        if m.mod_name == "MagicStorage" && m.name == "StorageUnit" {
+            let s = sprites.mod_tiles.get(&idx).expect("expected StorageUnit tile sprite");
+            assert_eq!((s.width, s.height), (216, 360), "StorageUnit should be 216x360 tile sheet, not 32x32 item icon");
+            eprintln!("MAGIC STORAGE SPRITE OK: StorageUnit -> {}x{}", s.width, s.height);
+        }
+    }
 }

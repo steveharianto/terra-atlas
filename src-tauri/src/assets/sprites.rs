@@ -149,7 +149,7 @@ impl SpriteStore {
         let mut store = Self::empty(world);
         store.paths = paths.clone();
         store.tmod_map = find_tmod_files(paths);
-        let sprites_cache = paths.cache_dir.join("sprites").join("v1");
+        let sprites_cache = paths.cache_dir.join("sprites").join("v2");
         let vanilla_cache = sprites_cache.join("vanilla");
 
         // 1. Collect unique vanilla tile/wall IDs actually present in the world using rayon.
@@ -362,7 +362,7 @@ impl SpriteStore {
             return out;
         }
 
-        let item_cache_dir = self.paths.cache_dir.join("sprites").join("v1").join("items");
+        let item_cache_dir = self.paths.cache_dir.join("sprites").join("v2").join("items");
         let mut newly_loaded: Vec<(String, String)> = Vec::new();
 
         // Lazy-open only the `.tmod` archives needed for missing modded items.

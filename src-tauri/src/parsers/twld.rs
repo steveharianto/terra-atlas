@@ -308,15 +308,13 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
                         continue;
                     }
                     let cell = &mut world.tiles[y * width + x];
+                    cell.tile_color = tc.read_u8()?;
                     if let Some(&(idx, framed)) = tile_map.get(&save_type) {
                         cell.tile_id = MOD_TILE_BASE + idx as u16;
                         if framed {
                             cell.frame_x = tc.read_i16::<LittleEndian>()?;
                             cell.frame_y = tc.read_i16::<LittleEndian>()?;
                         }
-                        cell.tile_color = tc.read_u8()?;
-                    } else {
-                        cell.tile_color = tc.read_u8()?;
                     }
                 }
             }
