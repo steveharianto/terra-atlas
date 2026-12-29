@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { HoverCoords, MapViewport } from "./canvas/MapViewport";
 import "./styles.css";
-import { LoadProgress, TileHoverInfo, WorldFileEntry, WorldSummary } from "./types";
+import { AssetPaths, LoadProgress, TileHoverInfo, WorldFileEntry, WorldSummary } from "./types";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = `
@@ -20,6 +20,7 @@ app.innerHTML = `
       <button id="btn-refresh" title="Rescan worlds folder">Rescan</button>
       <button id="btn-reset" disabled>Reset View</button>
       <button id="btn-spawn" disabled>Spawn</button>
+      <button id="btn-settings" title="Asset paths & sprite cache">Settings</button>
       <div class="badges" id="badges"></div>
     </header>
     <main class="viewport-wrap">
@@ -43,12 +44,48 @@ app.innerHTML = `
     </main>
   </div>
   <div class="tooltip hidden" id="tooltip"></div>
+  <div class="modal-backdrop hidden" id="settings-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Asset Paths & Sprite Cache</h3>
+        <button id="btn-settings-close">Close</button>
+      </div>
+      <div class="field">
+        <label for="input-terraria-images">Terraria Content\\Images Path</label>
+        <input id="input-terraria-images" type="text" placeholder="Auto-detected from Steam" />
+      </div>
+      <div class="field">
+        <label for="input-local-mods">Local tModLoader Mods Path</label>
+        <input id="input-local-mods" type="text" placeholder="Auto-detected from Documents" />
+      </div>
+      <div class="field">
+        <label for="input-workshop-mods">Steam Workshop Mods Path (1281930)</label>
+        <input id="input-workshop-mods" type="text" placeholder="Auto-detected from Steam" />
+      </div>
+      <div class="modal-note" id="cache-dir-note"></div>
+      <div class="modal-actions">
+        <button id="btn-clear-cache" class="danger">Clear Sprite Cache</button>
+        <div class="modal-actions-right">
+          <button id="btn-settings-save" class="primary">Save Paths</button>
+        </div>
+      </div>
+    </div>
+  </div>
 `;
 
 const worldSelect = document.getElementById("world-select") as HTMLSelectElement;
 const btnRefresh = document.getElementById("btn-refresh") as HTMLButtonElement;
 const btnReset = document.getElementById("btn-reset") as HTMLButtonElement;
 const btnSpawn = document.getElementById("btn-spawn") as HTMLButtonElement;
+const btnSettings = document.getElementById("btn-settings") as HTMLButtonElement;
+const settingsModal = document.getElementById("settings-modal") as HTMLDivElement;
+const btnSettingsClose = document.getElementById("btn-settings-close") as HTMLButtonElement;
+const btnSettingsSave = document.getElementById("btn-settings-save") as HTMLButtonElement;
+const btnClearCache = document.getElementById("btn-clear-cache") as HTMLButtonElement;
+const inputTerrariaImages = document.getElementById("input-terraria-images") as HTMLInputElement;
+const inputLocalMods = document.getElementById("input-local-mods") as HTMLInputElement;
+const inputWorkshopMods = document.getElementById("input-workshop-mods") as HTMLInputElement;
+const cacheDirNote = document.getElementById("cache-dir-note") as HTMLDivElement;
 const badgesEl = document.getElementById("badges") as HTMLDivElement;
 const emptyState = document.getElementById("empty-state") as HTMLDivElement;
 const dropOverlay = document.getElementById("drop-overlay") as HTMLDivElement;
@@ -66,7 +103,7 @@ let lastTileKey = "";
 
 const viewport = new MapViewport(canvas, handleHover);
 
-function showError(msg: string): void {
+function showToast(msg: string): void {
   errorToast.textContent = msg;
   errorToast.classList.remove("hidden");
   setTimeout(() => errorToast.classList.add("hidden"), 7000);
@@ -78,29 +115,36 @@ function setLoading(visible: boolean, stage = "Loading…", percent = 0): void {
   progressFill.style.width = `${Math.max(4, Math.min(100, percent))}%`;
 }
 
-function renderBadges(summary: WorldSummary): void {
-  const evil = summary.isCrimson ? "Crimson" : "Corruption";
-  const parts = [
-    `<span class="badge accent"><strong>${escapeHtml(summary.name)}</strong></span>`,
-    `<span class="badge">${summary.width}×${summary.height}</span>`,
-    `<span class="badge">${escapeHtml(summary.gameMode)} · ${evil}</span>`,
-    `<span class="badge">Chests: <strong>${summary.chestCount}</strong></span>`,
-  ];
-  if (summary.hasTwld) {
-    parts.push(
-      `<span class="badge modded">Modded: ${summary.modTileCount}T / ${summary.modWallCount}W</span>`
-    );
-  }
-  parts.push(`<span class="badge">${summary.loadMs} ms</span>`);
-  badgesEl.innerHTML = parts.join("");
-}
-
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function renderBadges(summary: WorldSummary): void {
+  const evil = summary.isCrimson ? "Crimson" : "Corruption";
+  const st = summary.spriteStats;
+  const loaded =
+    st.vanillaTilesLoaded + st.vanillaWallsLoaded + st.modTilesLoaded + st.modWallsLoaded;
+  const total =
+    st.vanillaTilesTotal + st.vanillaWallsTotal + st.modTilesTotal + st.modWallsTotal;
+
+  const parts = [
+    `<span class="badge accent"><strong>${escapeHtml(summary.name)}</strong></span>`,
+    `<span class="badge">${summary.width}×${summary.height}</span>`,
+    `<span class="badge">${escapeHtml(summary.gameMode)} · ${evil}</span>`,
+    `<span class="badge sprites">Sprites: <strong>${loaded}/${total}</strong></span>`,
+    `<span class="badge">Chests: <strong>${summary.chestCount}</strong></span>`,
+  ];
+  if (summary.hasTwld) {
+    parts.push(
+      `<span class="badge modded">Mod: ${st.modTilesLoaded}/${st.modTilesTotal}T · ${st.modWallsLoaded}/${st.modWallsTotal}W</span>`
+    );
+  }
+  parts.push(`<span class="badge">${summary.loadMs} ms</span>`);
+  badgesEl.innerHTML = parts.join("");
 }
 
 async function refreshWorlds(): Promise<void> {
@@ -117,7 +161,7 @@ async function refreshWorlds(): Promise<void> {
     });
     worldSelect.innerHTML = opts.join("");
   } catch (err) {
-    showError(`Failed to scan worlds: ${String(err)}`);
+    showToast(`Failed to scan worlds: ${String(err)}`);
   }
 }
 
@@ -127,7 +171,7 @@ async function openWorld(wldPath: string, twldPath: string | null): Promise<void
   lastTileKey = "";
   try {
     const summary = await invoke<WorldSummary>("load_world", { wldPath, twldPath });
-    setLoading(true, "Transferring overview texture…", 92);
+    setLoading(true, "Transferring overview texture…", 94);
     const overviewRaw = await invoke<ArrayBuffer>("get_overview");
     await viewport.setOverview(new Uint8Array(overviewRaw), summary.width, summary.height);
 
@@ -137,9 +181,22 @@ async function openWorld(wldPath: string, twldPath: string | null): Promise<void
     btnSpawn.disabled = false;
     renderBadges(summary);
   } catch (err) {
-    showError(String(err));
+    showToast(String(err));
   } finally {
     setLoading(false);
+  }
+}
+
+async function openSettings(): Promise<void> {
+  try {
+    const paths = await invoke<AssetPaths>("get_asset_paths");
+    inputTerrariaImages.value = paths.terrariaImages ?? "";
+    inputLocalMods.value = paths.localMods ?? "";
+    inputWorkshopMods.value = paths.workshopMods ?? "";
+    cacheDirNote.textContent = `Local cache directory: ${paths.cacheDir}`;
+    settingsModal.classList.remove("hidden");
+  } catch (err) {
+    showToast(String(err));
   }
 }
 
@@ -147,10 +204,8 @@ function positionTooltip(clientX: number, clientY: number): void {
   const pad = 16;
   const tw = tooltip.offsetWidth || 200;
   const th = tooltip.offsetHeight || 110;
-  const left =
-    clientX + pad + tw > window.innerWidth ? clientX - tw - pad : clientX + pad;
-  const top =
-    clientY + pad + th > window.innerHeight ? clientY - th - pad : clientY + pad;
+  const left = clientX + pad + tw > window.innerWidth ? clientX - tw - pad : clientX + pad;
+  const top = clientY + pad + th > window.innerHeight ? clientY - th - pad : clientY + pad;
   tooltip.style.left = `${Math.max(8, left)}px`;
   tooltip.style.top = `${Math.max(8, top)}px`;
 }
@@ -220,7 +275,34 @@ btnRefresh.addEventListener("click", () => void refreshWorlds());
 btnReset.addEventListener("click", () => viewport.fitWorld());
 btnSpawn.addEventListener("click", () => {
   if (!currentWorld) return;
-  viewport.focusOn(currentWorld.spawnX, currentWorld.spawnY, 4);
+  viewport.focusOn(currentWorld.spawnX, currentWorld.spawnY, 12);
+});
+btnSettings.addEventListener("click", () => void openSettings());
+btnSettingsClose.addEventListener("click", () => settingsModal.classList.add("hidden"));
+settingsModal.addEventListener("click", (e) => {
+  if (e.target === settingsModal) settingsModal.classList.add("hidden");
+});
+btnSettingsSave.addEventListener("click", async () => {
+  try {
+    await invoke("set_asset_paths", {
+      terrariaImages: inputTerrariaImages.value || null,
+      localMods: inputLocalMods.value || null,
+      workshopMods: inputWorkshopMods.value || null,
+    });
+    settingsModal.classList.add("hidden");
+    showToast("Saved asset paths. Reload the world to re-extract sprites.");
+  } catch (err) {
+    showToast(String(err));
+  }
+});
+btnClearCache.addEventListener("click", async () => {
+  try {
+    const removed = await invoke<number>("clear_sprite_cache");
+    viewport.clearChunks();
+    showToast(`Cleared ${removed} cached sprite file(s).`);
+  } catch (err) {
+    showToast(String(err));
+  }
 });
 
 void listen<LoadProgress>("load-progress", (e) => {
@@ -239,7 +321,7 @@ void getCurrentWebview().onDragDropEvent((event) => {
     const wld = paths.find((p) => p.toLowerCase().endsWith(".wld"));
     const twld = paths.find((p) => p.toLowerCase().endsWith(".twld")) ?? null;
     if (!wld) {
-      showError("Please drop a .wld file (optionally together with its .twld file).");
+      showToast("Please drop a .wld file (optionally together with its .twld file).");
       return;
     }
     void openWorld(wld, twld);

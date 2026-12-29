@@ -1,3 +1,4 @@
+mod assets;
 mod discovery;
 mod parsers;
 mod render;
@@ -11,8 +12,11 @@ use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, State};
 
+use crate::assets::discovery::AssetPaths;
+use crate::assets::sprites::{clear_cache_dir, SpriteStore};
 use crate::discovery::WorldFileEntry;
 use crate::parsers::{twld::apply_twld, wld::parse_wld};
+use crate::render::chunks::{render_chunk_rgba, CHUNK_SIZE};
 use crate::render::overview::build_overview_rgba;
 use crate::world::{
     liquid_name, TileHoverInfo, WorldData, WorldSummary, MOD_TILE_BASE, MOD_WALL_BASE,
@@ -20,7 +24,9 @@ use crate::world::{
 
 struct AppState {
     world: RwLock<Option<Arc<WorldData>>>,
+    sprites: RwLock<Option<Arc<SpriteStore>>>,
     overview: RwLock<Option<Vec<u8>>>,
+    asset_paths: RwLock<AssetPaths>,
 }
 
 #[derive(Clone, Serialize)]
@@ -46,6 +52,40 @@ fn scan_worlds() -> Vec<WorldFileEntry> {
 }
 
 #[tauri::command]
+fn get_asset_paths(state: State<'_, AppState>) -> AssetPaths {
+    state.asset_paths.read().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_asset_paths(
+    state: State<'_, AppState>,
+    terraria_images: Option<String>,
+    local_mods: Option<String>,
+    workshop_mods: Option<String>,
+) -> AssetPaths {
+    let mut paths = state.asset_paths.write().unwrap();
+    paths.terraria_images = terraria_images
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    paths.local_mods = local_mods
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    paths.workshop_mods = workshop_mods
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    paths.clone()
+}
+
+#[tauri::command]
+fn clear_sprite_cache(state: State<'_, AppState>) -> Result<u64, String> {
+    let cache_dir = state.asset_paths.read().unwrap().cache_dir.clone();
+    clear_cache_dir(&cache_dir)
+}
+
+#[tauri::command]
 async fn load_world(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -53,7 +93,9 @@ async fn load_world(
     twld_path: Option<String>,
 ) -> Result<WorldSummary, String> {
     let app_clone = app.clone();
-    let (world, overview, load_ms) = tauri::async_runtime::spawn_blocking(move || {
+    let asset_paths = state.asset_paths.read().unwrap().clone();
+
+    let (world, sprites, overview, load_ms) = tauri::async_runtime::spawn_blocking(move || {
         let start = Instant::now();
         let wld = PathBuf::from(&wld_path);
         let twld = twld_path
@@ -64,21 +106,24 @@ async fn load_world(
                 sibling.is_file().then_some(sibling)
             });
 
-        emit_progress(&app_clone, "Parsing .wld world data...", 15);
+        emit_progress(&app_clone, "Parsing .wld world data...", 12);
         let mut world = parse_wld(&wld).map_err(|e| format!("Failed to parse .wld: {e}"))?;
 
         if let Some(twld_file) = twld {
-            emit_progress(&app_clone, "Parsing .twld modded tile overlay...", 45);
+            emit_progress(&app_clone, "Parsing .twld modded tile overlay...", 35);
             apply_twld(&twld_file, &mut world)
                 .map_err(|e| format!("Failed to parse .twld: {e}"))?;
         }
 
-        emit_progress(&app_clone, "Rendering 1px/tile world overview...", 75);
-        let overview = build_overview_rgba(&world);
+        emit_progress(&app_clone, "Extracting vanilla & modded sprites...", 58);
+        let sprites = SpriteStore::load_for_world(&world, &asset_paths);
+
+        emit_progress(&app_clone, "Rendering 1px/tile world overview...", 82);
+        let overview = build_overview_rgba(&world, Some(&sprites));
 
         emit_progress(&app_clone, "Ready", 100);
         let load_ms = start.elapsed().as_millis() as u64;
-        Ok::<_, String>((world, overview, load_ms))
+        Ok::<_, String>((world, sprites, overview, load_ms))
     })
     .await
     .map_err(|e| format!("Background task failed: {e}"))??;
@@ -101,9 +146,11 @@ async fn load_world(
         surface_layer: world.header.surface_layer,
         rock_layer: world.header.rock_layer,
         load_ms,
+        sprite_stats: sprites.stats.clone(),
     };
 
     *state.world.write().unwrap() = Some(Arc::new(world));
+    *state.sprites.write().unwrap() = Some(Arc::new(sprites));
     *state.overview.write().unwrap() = Some(overview);
 
     Ok(summary)
@@ -116,6 +163,34 @@ fn get_overview(state: State<'_, AppState>) -> Result<Response, String> {
         Some(bytes) => Ok(Response::new(bytes.clone())),
         None => Err("No world loaded".to_string()),
     }
+}
+
+#[tauri::command]
+async fn render_chunk(
+    state: State<'_, AppState>,
+    chunk_x: u32,
+    chunk_y: u32,
+) -> Result<Response, String> {
+    let world = state
+        .world
+        .read()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "No world loaded".to_string())?;
+    let sprites = state
+        .sprites
+        .read()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "Sprites not loaded".to_string())?;
+
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        render_chunk_rgba(&world, &sprites, chunk_x, chunk_y, CHUNK_SIZE)
+    })
+    .await
+    .map_err(|e| format!("Chunk render failed: {e}"))?;
+
+    Ok(Response::new(bytes))
 }
 
 #[tauri::command]
@@ -147,16 +222,23 @@ fn inspect_tile(state: State<'_, AppState>, x: u32, y: u32) -> Option<TileHoverI
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let asset_paths = AssetPaths::discover();
     tauri::Builder::default()
         .manage(AppState {
             world: RwLock::new(None),
+            sprites: RwLock::new(None),
             overview: RwLock::new(None),
+            asset_paths: RwLock::new(asset_paths),
         })
         .invoke_handler(tauri::generate_handler![
             scan_worlds,
             load_world,
             get_overview,
+            render_chunk,
             inspect_tile,
+            get_asset_paths,
+            set_asset_paths,
+            clear_sprite_cache,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Terra Atlas");

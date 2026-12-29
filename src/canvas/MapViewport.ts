@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+
 export interface HoverCoords {
   tileX: number;
   tileY: number;
@@ -5,19 +7,32 @@ export interface HoverCoords {
   clientY: number;
 }
 
+const CHUNK_SIZE = 32; // tiles
+const TILE_PX = 16;
+const CHUNK_PX = CHUNK_SIZE * TILE_PX; // 512
+const SPRITE_LOD_ZOOM = 4.0; // px per tile
+const MAX_CACHED_CHUNKS = 64;
+const MAX_CONCURRENT_CHUNKS = 4;
+
 export class MapViewport {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private bitmap: ImageBitmap | null = null;
   private worldW = 0;
   private worldH = 0;
+  private worldGen = 0;
+
+  // LRU chunk cache: key -> ImageBitmap (oldest first)
+  private chunkCache = new Map<string, ImageBitmap>();
+  private inFlight = new Set<string>();
+  private pendingQueue: Array<{ cx: number; cy: number; key: string; gen: number }> = [];
 
   // Camera state in world tile coordinates
   private centerX = 0;
   private centerY = 0;
   private zoom = 1; // screen CSS pixels per tile
   private minZoom = 0.05;
-  private maxZoom = 24;
+  private maxZoom = 48;
 
   private isDragging = false;
   private lastX = 0;
@@ -48,7 +63,13 @@ export class MapViewport {
     this.startLoop();
   }
 
-  public async setOverview(rgba: Uint8Array<ArrayBuffer>, width: number, height: number): Promise<void> {
+  public async setOverview(
+    rgba: Uint8Array<ArrayBuffer>,
+    width: number,
+    height: number
+  ): Promise<void> {
+    this.worldGen++;
+    this.clearChunks();
     if (this.bitmap) {
       this.bitmap.close();
       this.bitmap = null;
@@ -59,6 +80,16 @@ export class MapViewport {
     this.worldW = width;
     this.worldH = height;
     this.fitWorld();
+  }
+
+  public clearChunks(): void {
+    for (const bmp of this.chunkCache.values()) {
+      bmp.close();
+    }
+    this.chunkCache.clear();
+    this.inFlight.clear();
+    this.pendingQueue = [];
+    this.dirty = true;
   }
 
   public fitWorld(): void {
@@ -87,6 +118,7 @@ export class MapViewport {
   public destroy(): void {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.clearChunks();
     this.bitmap?.close();
   }
 
@@ -169,7 +201,7 @@ export class MapViewport {
         if (!this.bitmap) return;
         e.preventDefault();
         const before = this.screenToTile(e.clientX, e.clientY);
-        const factor = e.deltaY < 0 ? 1.22 : 1 / 1.22;
+        const factor = e.deltaY < 0 ? 1.24 : 1 / 1.24;
         this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor));
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
@@ -181,6 +213,50 @@ export class MapViewport {
       },
       { passive: false }
     );
+  }
+
+  private pumpChunkQueue(): void {
+    while (this.inFlight.size < MAX_CONCURRENT_CHUNKS && this.pendingQueue.length > 0) {
+      const req = this.pendingQueue.shift()!;
+      if (req.gen !== this.worldGen) continue;
+      if (this.chunkCache.has(req.key) || this.inFlight.has(req.key)) continue;
+
+      this.inFlight.add(req.key);
+      invoke<ArrayBuffer>("render_chunk", { chunkX: req.cx, chunkY: req.cy })
+        .then(async (buf) => {
+          if (req.gen !== this.worldGen) return;
+          const bytes = new Uint8ClampedArray(buf);
+          const imageData = new ImageData(bytes, CHUNK_PX, CHUNK_PX);
+          const bmp = await createImageBitmap(imageData);
+          if (req.gen !== this.worldGen) {
+            bmp.close();
+            return;
+          }
+          this.touchCache(req.key, bmp);
+          this.dirty = true;
+        })
+        .catch(() => {
+          // Ignore transient chunk failures when panning away quickly
+        })
+        .finally(() => {
+          this.inFlight.delete(req.key);
+          this.pumpChunkQueue();
+        });
+    }
+  }
+
+  private touchCache(key: string, bmp: ImageBitmap): void {
+    if (this.chunkCache.has(key)) {
+      this.chunkCache.delete(key);
+    }
+    this.chunkCache.set(key, bmp);
+    while (this.chunkCache.size > MAX_CACHED_CHUNKS) {
+      const oldestKey = this.chunkCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldBmp = this.chunkCache.get(oldestKey);
+      oldBmp?.close();
+      this.chunkCache.delete(oldestKey);
+    }
   }
 
   private startLoop(): void {
@@ -196,10 +272,8 @@ export class MapViewport {
 
   private render(): void {
     const dpr = window.devicePixelRatio || 1;
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    const cssW = w / dpr;
-    const cssH = h / dpr;
+    const cssW = this.canvas.width / dpr;
+    const cssH = this.canvas.height / dpr;
     const ctx = this.ctx;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -214,9 +288,48 @@ export class MapViewport {
     const dx = cssW / 2 - this.centerX * this.zoom;
     const dy = cssH / 2 - this.centerY * this.zoom;
 
+    // Base overview layer (prevents any flicker while sprite chunks stream in)
     ctx.drawImage(this.bitmap, dx, dy, drawW, drawH);
 
-    // Subtle crisp border around the world bounds
+    // High-detail exact sprite chunk overlay when zoomed in
+    if (this.zoom >= SPRITE_LOD_ZOOM) {
+      const minTx = Math.max(0, Math.floor(this.centerX - cssW / (2 * this.zoom)));
+      const maxTx = Math.min(this.worldW - 1, Math.ceil(this.centerX + cssW / (2 * this.zoom)));
+      const minTy = Math.max(0, Math.floor(this.centerY - cssH / (2 * this.zoom)));
+      const maxTy = Math.min(this.worldH - 1, Math.ceil(this.centerY + cssH / (2 * this.zoom)));
+
+      const minCx = Math.floor(minTx / CHUNK_SIZE);
+      const maxCx = Math.floor(maxTx / CHUNK_SIZE);
+      const minCy = Math.floor(minTy / CHUNK_SIZE);
+      const maxCy = Math.floor(maxTy / CHUNK_SIZE);
+
+      const chunkScreenSize = CHUNK_SIZE * this.zoom;
+      const newQueue: Array<{ cx: number; cy: number; key: string; gen: number }> = [];
+
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const key = `${cx},${cy}`;
+          const bmp = this.chunkCache.get(key);
+          if (bmp) {
+            // Refresh LRU order
+            this.chunkCache.delete(key);
+            this.chunkCache.set(key, bmp);
+            const sx = dx + cx * chunkScreenSize;
+            const sy = dy + cy * chunkScreenSize;
+            ctx.drawImage(bmp, sx, sy, chunkScreenSize, chunkScreenSize);
+          } else if (!this.inFlight.has(key)) {
+            newQueue.push({ cx, cy, key, gen: this.worldGen });
+          }
+        }
+      }
+
+      // Drop stale queued chunks outside the current viewport
+      this.pendingQueue = newQueue;
+      this.pumpChunkQueue();
+    } else if (this.pendingQueue.length > 0) {
+      this.pendingQueue = [];
+    }
+
     ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
     ctx.lineWidth = 1;
     ctx.strokeRect(dx, dy, drawW, drawH);

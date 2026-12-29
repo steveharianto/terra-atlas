@@ -201,6 +201,7 @@ pub struct WorldSummary {
     pub surface_layer: f64,
     pub rock_layer: f64,
     pub load_ms: u64,
+    pub sprite_stats: crate::assets::sprites::SpriteStats,
 }
 
 #[derive(Clone, Debug, Serialize)]

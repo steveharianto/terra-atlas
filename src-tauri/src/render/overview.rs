@@ -1,32 +1,29 @@
 use rayon::prelude::*;
 
-use crate::world::vanilla_data::{modded_fallback_color, vanilla_tile_color, vanilla_wall_color};
+use crate::assets::sprites::SpriteStore;
+use crate::world::vanilla_data::{vanilla_tile_color, vanilla_wall_color};
 use crate::world::{
     WorldData, LIQUID_HONEY, LIQUID_LAVA, LIQUID_SHIMMER, LIQUID_WATER, MOD_TILE_BASE, MOD_WALL_BASE,
 };
 
 /// Build a 1 px/tile RGBA overview bitmap (width * height * 4 bytes) using rayon.
-pub fn build_overview_rgba(world: &WorldData) -> Vec<u8> {
+pub fn build_overview_rgba(world: &WorldData, sprites: Option<&SpriteStore>) -> Vec<u8> {
     let width = world.header.width as usize;
     let height = world.header.height as usize;
     let surface = world.header.surface_layer;
     let rock = world.header.rock_layer;
     let underworld = (height as f64) - 200.0;
 
-    // Precompute modded tile & wall colors once to avoid hashing per pixel.
-    let mod_tile_colors: Vec<[u8; 3]> = world
-        .mod_tiles
-        .iter()
-        .map(|m| modded_fallback_color(&m.mod_name, &m.name))
-        .collect();
-    let mod_wall_colors: Vec<[u8; 3]> = world
-        .mod_walls
-        .iter()
-        .map(|m| {
-            let c = modded_fallback_color(&m.mod_name, &m.name);
-            [(c[0] as u16 * 55 / 100) as u8, (c[1] as u16 * 55 / 100) as u8, (c[2] as u16 * 55 / 100) as u8]
-        })
-        .collect();
+    let fallback_store;
+    let active_colors = match sprites {
+        Some(s) => s,
+        None => {
+            fallback_store = SpriteStore::empty(world);
+            &fallback_store
+        }
+    };
+    let mod_tile_colors = &active_colors.mod_tile_colors;
+    let mod_wall_colors = &active_colors.mod_wall_colors;
 
     let mut rgba = vec![0u8; width * height * 4];
     let row_bytes = width * 4;
@@ -93,20 +90,20 @@ pub fn build_overview_rgba(world: &WorldData) -> Vec<u8> {
 }
 
 #[inline]
-fn depth_background(y: f64, surface: f64, rock: f64, underworld: f64) -> [u8; 3] {
+pub fn depth_background(y: f64, surface: f64, rock: f64, underworld: f64) -> [u8; 3] {
     if y < surface {
-        // Sky gradient: deep space indigo -> bright Terraria sky blue
         let t = (y / surface.max(1.0)).clamp(0.0, 1.0);
-        let r = lerp_u8(20, 132, t);
-        let g = lerp_u8(26, 178, t);
-        let b = lerp_u8(54, 242, t);
-        [r, g, b]
+        [
+            lerp_u8(20, 132, t),
+            lerp_u8(26, 178, t),
+            lerp_u8(54, 242, t),
+        ]
     } else if y < rock {
-        [68, 48, 36] // Underground brown
+        [68, 48, 36]
     } else if y < underworld {
-        [38, 38, 46] // Cavern slate
+        [38, 38, 46]
     } else {
-        [34, 18, 22] // Underworld charcoal-crimson
+        [34, 18, 22]
     }
 }
 

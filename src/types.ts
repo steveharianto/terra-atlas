@@ -7,6 +7,17 @@ export interface WorldFileEntry {
   hasTwld: boolean;
 }
 
+export interface SpriteStats {
+  vanillaTilesLoaded: number;
+  vanillaTilesTotal: number;
+  vanillaWallsLoaded: number;
+  vanillaWallsTotal: number;
+  modTilesLoaded: number;
+  modTilesTotal: number;
+  modWallsLoaded: number;
+  modWallsTotal: number;
+}
+
 export interface WorldSummary {
   name: string;
   seed: string;
@@ -25,6 +36,14 @@ export interface WorldSummary {
   surfaceLayer: number;
   rockLayer: number;
   loadMs: number;
+  spriteStats: SpriteStats;
+}
+
+export interface AssetPaths {
+  terrariaImages: string | null;
+  localMods: string | null;
+  workshopMods: string | null;
+  cacheDir: string;
 }
 
 export interface TileHoverInfo {

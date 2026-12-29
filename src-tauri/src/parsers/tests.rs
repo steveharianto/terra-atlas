@@ -31,7 +31,7 @@ fn parse_real_world_if_provided() {
     let twld_ms = t1.elapsed().as_millis();
 
     let t2 = Instant::now();
-    let rgba = build_overview_rgba(&world);
+    let rgba = build_overview_rgba(&world, None);
     let render_ms = t2.elapsed().as_millis();
     assert_eq!(rgba.len(), 8400 * 2400 * 4);
 
