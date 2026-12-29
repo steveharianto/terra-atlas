@@ -5,9 +5,10 @@ use std::path::Path;
 use byteorder::{LittleEndian, ReadBytesExt};
 use thiserror::Error;
 
+use crate::world::vanilla_data::{vanilla_item_name, vanilla_prefix_name};
 use crate::world::{
-    ChestSummary, TileCell, WorldData, WorldHeader, LIQUID_HONEY, LIQUID_LAVA, LIQUID_NONE,
-    LIQUID_SHIMMER, LIQUID_WATER,
+    ChestData, ChestItem, TileCell, VanillaBossFlags, WorldData, WorldHeader, LIQUID_HONEY,
+    LIQUID_LAVA, LIQUID_NONE, LIQUID_SHIMMER, LIQUID_WATER,
 };
 
 #[derive(Error, Debug)]
@@ -176,6 +177,49 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
     let dungeon_y = cur.read_i32::<LittleEndian>()?;
     let is_crimson = read_bool(&mut cur)?;
 
+    // Vanilla boss/progression flags (WorldFile.SaveWorldHeader order)
+    let downed_boss_1 = read_bool(&mut cur)?; // Eye of Cthulhu
+    let downed_boss_2 = read_bool(&mut cur)?; // EoW / BoC
+    let downed_boss_3 = read_bool(&mut cur)?; // Skeletron
+    let downed_queen_bee = read_bool(&mut cur)?;
+    let downed_mech_boss_1 = read_bool(&mut cur)?; // Destroyer
+    let downed_mech_boss_2 = read_bool(&mut cur)?; // Twins
+    let downed_mech_boss_3 = read_bool(&mut cur)?; // Skeletron Prime
+    let _downed_mech_boss_any = read_bool(&mut cur)?;
+    let downed_plant_boss = read_bool(&mut cur)?; // Plantera
+    let downed_golem_boss = read_bool(&mut cur)?; // Golem
+    let downed_slime_king = if version >= 118 {
+        read_bool(&mut cur)?
+    } else {
+        false
+    };
+    let _saved_goblin = read_bool(&mut cur)?;
+    let _saved_wizard = read_bool(&mut cur)?;
+    let _saved_mech = read_bool(&mut cur)?;
+    let _downed_goblins = read_bool(&mut cur)?;
+    let _downed_clown = read_bool(&mut cur)?;
+    let _downed_frost = read_bool(&mut cur)?;
+    let _downed_pirates = read_bool(&mut cur)?;
+    let _shadow_orb_smashed = read_bool(&mut cur)?;
+    let _spawn_meteor = read_bool(&mut cur)?;
+    let _shadow_orb_count = cur.read_u8()?;
+    let _altar_count = cur.read_i32::<LittleEndian>()?;
+    let hard_mode = read_bool(&mut cur)?;
+
+    let vanilla_bosses = VanillaBossFlags {
+        downed_boss_1,
+        downed_boss_2,
+        downed_boss_3,
+        downed_queen_bee,
+        downed_mech_boss_1,
+        downed_mech_boss_2,
+        downed_mech_boss_3,
+        downed_plant_boss,
+        downed_golem_boss,
+        downed_slime_king,
+        hard_mode,
+    };
+
     let header = WorldHeader {
         name,
         seed,
@@ -191,6 +235,7 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
         surface_layer,
         rock_layer,
         is_crimson,
+        vanilla_bosses,
     };
 
     // === Section 1: Tiles (column-major on disk -> row-major in memory) ===
@@ -298,21 +343,33 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
         let cx = cur.read_i32::<LittleEndian>()?;
         let cy = cur.read_i32::<LittleEndian>()?;
         let cname = read_7bit_string(&mut cur)?;
-        let mut item_count = 0usize;
-        for _ in 0..max_items {
+        let mut items = Vec::new();
+        for slot in 0..max_items {
             let stack = cur.read_i16::<LittleEndian>()?;
             if stack > 0 {
-                let _net_id = cur.read_i32::<LittleEndian>()?;
-                let _prefix = cur.read_u8()?;
-                item_count += 1;
+                let net_id = cur.read_i32::<LittleEndian>()?;
+                let prefix_id = cur.read_u8()?;
+                if net_id > 0 && slot < 40 {
+                    let display = vanilla_item_name(net_id);
+                    items.push(ChestItem {
+                        slot: slot as u8,
+                        mod_name: "Terraria".to_string(),
+                        item_id: Some(net_id),
+                        item_name: display.clone(),
+                        display_name: display,
+                        stack: stack as i32,
+                        prefix: vanilla_prefix_name(prefix_id).map(ToString::to_string),
+                        icon_key: format!("v:{net_id}"),
+                    });
+                }
             }
         }
-        chests.push(ChestSummary {
+        chests.push(ChestData {
             index: idx,
             x: cx,
             y: cy,
             name: cname,
-            item_count,
+            items,
         });
     }
 
@@ -323,6 +380,7 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
         mod_walls: Vec::new(),
         chests,
         used_mods: Vec::new(),
+        calamity: None,
         has_twld: false,
     })
 }

@@ -7,7 +7,11 @@ use byteorder::{BigEndian, LittleEndian, ReadBytesExt};
 use flate2::read::GzDecoder;
 use thiserror::Error;
 
-use crate::world::{ModEntry, WorldData, MOD_TILE_BASE, MOD_WALL_BASE};
+use crate::world::vanilla_data::{vanilla_item_name, vanilla_prefix_name};
+use crate::world::{
+    format_pascal_case, CalamityMetadata, ChestItem, ModEntry, WorldData, MOD_TILE_BASE,
+    MOD_WALL_BASE,
+};
 
 #[derive(Error, Debug)]
 pub enum TwldError {
@@ -74,6 +78,16 @@ impl NbtValue {
             _ => None,
         }
     }
+    fn as_f64(&self) -> Option<f64> {
+        match self {
+            NbtValue::Byte(v) => Some(*v as f64),
+            NbtValue::Short(v) => Some(*v as f64),
+            NbtValue::Int(v) => Some(*v as f64),
+            NbtValue::Float(v) => Some(*v as f64),
+            NbtValue::Double(v) => Some(*v),
+            _ => None,
+        }
+    }
 }
 
 fn read_nbt_string(cur: &mut Cursor<&[u8]>) -> Result<String, TwldError> {
@@ -132,7 +146,7 @@ fn read_nbt_payload(cur: &mut Cursor<&[u8]>, tag: u8) -> Result<NbtValue, TwldEr
     }
 }
 
-/// Apply tModLoader `.twld` modded tile/wall overlay and metadata onto a parsed `WorldData`.
+/// Apply tModLoader `.twld` modded tile/wall overlay, modded chest items, and Calamity metadata.
 pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
     let file = File::open(path)?;
     let mut decoder = GzDecoder::new(file);
@@ -150,7 +164,7 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
         _ => return Err(TwldError::InvalidRoot(root_tag)),
     };
 
-    // Extract usedMods from 0header
+    // 1. Extract usedMods from 0header
     if let Some(used_mods) = root
         .get("0header")
         .and_then(NbtValue::as_compound)
@@ -163,8 +177,8 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
             .collect();
     }
 
+    // 2. Apply modded tiles & walls
     if let Some(tiles_tag) = root.get("tiles").and_then(NbtValue::as_compound) {
-        // Build tileMap: save_type -> (mod_tile_index, framed)
         let mut tile_map: HashMap<u16, (usize, bool)> = HashMap::new();
         if let Some(entries) = tiles_tag.get("tileMap").and_then(NbtValue::as_list) {
             for entry in entries {
@@ -192,7 +206,6 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
             }
         }
 
-        // Build wallMap: save_type -> mod_wall_index
         let mut wall_map: HashMap<u16, usize> = HashMap::new();
         if let Some(entries) = tiles_tag.get("wallMap").and_then(NbtValue::as_list) {
             for entry in entries {
@@ -222,7 +235,6 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
         let width = world.header.width as usize;
         let height = world.header.height as usize;
 
-        // Apply tileData (column-major)
         if let Some(tile_bytes) = tiles_tag.get("tileData").and_then(NbtValue::as_bytes) {
             let mut tc = Cursor::new(tile_bytes);
             for x in 0..width {
@@ -240,7 +252,6 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
                         }
                         cell.tile_color = tc.read_u8()?;
                     } else {
-                        // Unknown saveType: skip paint byte at minimum
                         cell.tile_color = tc.read_u8()?;
                     }
                 }
@@ -254,7 +265,6 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
             }
         }
 
-        // Apply wallData (column-major)
         if let Some(wall_bytes) = tiles_tag.get("wallData").and_then(NbtValue::as_bytes) {
             let mut wc = Cursor::new(wall_bytes);
             for x in 0..width {
@@ -277,6 +287,166 @@ pub fn apply_twld(path: &Path, world: &mut WorldData) -> Result<(), TwldError> {
                     expected: wall_bytes.len(),
                 });
             }
+        }
+    }
+
+    // 3. Overlay modded chest items (preserves exact icons, names, stacks, prefixes)
+    if let Some(chest_list) = root.get("chests").and_then(NbtValue::as_list) {
+        let mut by_pos: HashMap<(i32, i32), usize> = HashMap::with_capacity(world.chests.len());
+        for (i, c) in world.chests.iter().enumerate() {
+            by_pos.insert((c.x, c.y), i);
+        }
+
+        for chest_tag in chest_list {
+            let Some(cm) = chest_tag.as_compound() else {
+                continue;
+            };
+            let cx = cm.get("x").and_then(NbtValue::as_i32).unwrap_or(-1);
+            let cy = cm.get("y").and_then(NbtValue::as_i32).unwrap_or(-1);
+            let Some(&chest_idx) = by_pos.get(&(cx, cy)) else {
+                continue;
+            };
+            let Some(items_tag) = cm.get("items").and_then(NbtValue::as_list) else {
+                continue;
+            };
+            let chest = &mut world.chests[chest_idx];
+
+            for item_tag in items_tag {
+                let Some(im) = item_tag.as_compound() else {
+                    continue;
+                };
+                let slot = im.get("slot").and_then(NbtValue::as_i32).unwrap_or(-1);
+                if slot < 0 || slot >= 40 {
+                    continue;
+                }
+                let slot_u8 = slot as u8;
+                let mod_name = im
+                    .get("mod")
+                    .and_then(NbtValue::as_str)
+                    .unwrap_or("Terraria")
+                    .to_string();
+                let stack = im.get("stack").and_then(NbtValue::as_i32).unwrap_or(1);
+
+                let prefix = if let Some(mp) = im.get("modPrefix").and_then(NbtValue::as_compound) {
+                    mp.get("name").and_then(NbtValue::as_str).map(format_pascal_case)
+                } else {
+                    im.get("prefix")
+                        .and_then(NbtValue::as_i32)
+                        .and_then(|p| vanilla_prefix_name(p as u8))
+                        .map(ToString::to_string)
+                };
+
+                let parsed = if mod_name == "Terraria" {
+                    let id = im.get("id").and_then(NbtValue::as_i32).unwrap_or(0);
+                    if id <= 0 {
+                        continue;
+                    }
+                    let display = vanilla_item_name(id);
+                    ChestItem {
+                        slot: slot_u8,
+                        mod_name,
+                        item_id: Some(id),
+                        item_name: display.clone(),
+                        display_name: display,
+                        stack,
+                        prefix,
+                        icon_key: format!("v:{id}"),
+                    }
+                } else {
+                    let name = im
+                        .get("name")
+                        .and_then(NbtValue::as_str)
+                        .unwrap_or("Unknown")
+                        .to_string();
+                    let display = format_pascal_case(&name);
+                    let icon_key = format!("m:{mod_name}:{name}");
+                    ChestItem {
+                        slot: slot_u8,
+                        mod_name,
+                        item_id: None,
+                        item_name: name,
+                        display_name: display,
+                        stack,
+                        prefix,
+                        icon_key,
+                    }
+                };
+
+                if let Some(existing) = chest.items.iter_mut().find(|it| it.slot == slot_u8) {
+                    *existing = parsed;
+                } else {
+                    chest.items.push(parsed);
+                }
+            }
+            chest.items.sort_by_key(|it| it.slot);
+        }
+    }
+
+    // 4. Extract CalamityMod metadata (DownedBossSystem + MiscWorldStateSystem)
+    if let Some(mod_data) = root.get("modData").and_then(NbtValue::as_list) {
+        let mut cal = CalamityMetadata::default();
+        let mut found_cal = false;
+
+        for entry in mod_data {
+            let Some(m) = entry.as_compound() else {
+                continue;
+            };
+            if m.get("mod").and_then(NbtValue::as_str) != Some("CalamityMod") {
+                continue;
+            }
+            found_cal = true;
+            let sys_name = m.get("name").and_then(NbtValue::as_str).unwrap_or("");
+            let Some(data) = m.get("data").and_then(NbtValue::as_compound) else {
+                continue;
+            };
+
+            match sys_name {
+                "DownedBossSystem" => {
+                    if let Some(flags) = data.get("downedFlags").and_then(NbtValue::as_list) {
+                        cal.downed_flags = flags
+                            .iter()
+                            .filter_map(|v| v.as_str().map(ToString::to_string))
+                            .collect();
+                    }
+                }
+                "MiscWorldStateSystem" => {
+                    cal.sulph_sea_y_start = data.get("SulphSeaYStart").and_then(NbtValue::as_i32);
+                    cal.astral_y_start = data.get("AstralYStart").and_then(NbtValue::as_i32);
+                    cal.abyss_chasm_bottom = data.get("abyssChasmBottom").and_then(NbtValue::as_i32);
+                    if let Some(downed) = data.get("downed").and_then(NbtValue::as_list) {
+                        cal.abyss_side_left = Some(
+                            downed.iter().any(|v| v.as_str() == Some("abyssSide")),
+                        );
+                    }
+                    let lab_keys = [
+                        ("SunkenSeaLabCenter", "Sunken Sea Lab"),
+                        ("PlanetoidLabCenter", "Planetoid Lab"),
+                        ("JungleLabCenter", "Jungle Lab"),
+                        ("HellLabCenter", "Underworld Lab"),
+                        ("IceLabCenter", "Ice Lab"),
+                        ("CavernLabCenter", "Cavern Lab"),
+                    ];
+                    for (key, label) in lab_keys {
+                        if let Some(pos) = data.get(key).and_then(NbtValue::as_compound) {
+                            let px = pos.get("x").and_then(NbtValue::as_f64).unwrap_or(0.0);
+                            let py = pos.get("y").and_then(NbtValue::as_f64).unwrap_or(0.0);
+                            if px > 0.0 && py > 0.0 {
+                                // MiscWorldStateSystem stores lab centers in world pixels -> divide by 16 for tiles.
+                                cal.lab_centers.push((
+                                    label.to_string(),
+                                    (px / 16.0).round() as i32,
+                                    (py / 16.0).round() as i32,
+                                ));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if found_cal {
+            world.calamity = Some(cal);
         }
     }
 

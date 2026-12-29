@@ -4,6 +4,7 @@ mod parsers;
 mod render;
 mod world;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
@@ -18,13 +19,16 @@ use crate::discovery::WorldFileEntry;
 use crate::parsers::{twld::apply_twld, wld::parse_wld};
 use crate::render::chunks::{render_chunk_rgba, CHUNK_SIZE};
 use crate::render::overview::build_overview_rgba;
+use crate::world::analyzer::analyze_world;
 use crate::world::{
-    liquid_name, TileHoverInfo, WorldData, WorldSummary, MOD_TILE_BASE, MOD_WALL_BASE,
+    liquid_name, ChestData, ChestSummaryLite, TileHoverInfo, WorldAnalysis, WorldData,
+    WorldSummary, MOD_TILE_BASE, MOD_WALL_BASE,
 };
 
 struct AppState {
     world: RwLock<Option<Arc<WorldData>>>,
     sprites: RwLock<Option<Arc<SpriteStore>>>,
+    analysis: RwLock<Option<Arc<WorldAnalysis>>>,
     overview: RwLock<Option<Vec<u8>>>,
     asset_paths: RwLock<AssetPaths>,
 }
@@ -95,38 +99,42 @@ async fn load_world(
     let app_clone = app.clone();
     let asset_paths = state.asset_paths.read().unwrap().clone();
 
-    let (world, sprites, overview, load_ms) = tauri::async_runtime::spawn_blocking(move || {
-        let start = Instant::now();
-        let wld = PathBuf::from(&wld_path);
-        let twld = twld_path
-            .map(PathBuf::from)
-            .filter(|p| p.is_file())
-            .or_else(|| {
-                let sibling = wld.with_extension("twld");
-                sibling.is_file().then_some(sibling)
-            });
+    let (world, sprites, analysis, overview, load_ms) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let start = Instant::now();
+            let wld = PathBuf::from(&wld_path);
+            let twld = twld_path
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+                .or_else(|| {
+                    let sibling = wld.with_extension("twld");
+                    sibling.is_file().then_some(sibling)
+                });
 
-        emit_progress(&app_clone, "Parsing .wld world data...", 12);
-        let mut world = parse_wld(&wld).map_err(|e| format!("Failed to parse .wld: {e}"))?;
+            emit_progress(&app_clone, "Parsing .wld world data...", 12);
+            let mut world = parse_wld(&wld).map_err(|e| format!("Failed to parse .wld: {e}"))?;
 
-        if let Some(twld_file) = twld {
-            emit_progress(&app_clone, "Parsing .twld modded tile overlay...", 35);
-            apply_twld(&twld_file, &mut world)
-                .map_err(|e| format!("Failed to parse .twld: {e}"))?;
-        }
+            if let Some(twld_file) = twld {
+                emit_progress(&app_clone, "Parsing .twld modded overlay & metadata...", 32);
+                apply_twld(&twld_file, &mut world)
+                    .map_err(|e| format!("Failed to parse .twld: {e}"))?;
+            }
 
-        emit_progress(&app_clone, "Extracting vanilla & modded sprites...", 58);
-        let sprites = SpriteStore::load_for_world(&world, &asset_paths);
+            emit_progress(&app_clone, "Analyzing biomes, markers & bosses...", 50);
+            let analysis = analyze_world(&world);
 
-        emit_progress(&app_clone, "Rendering 1px/tile world overview...", 82);
-        let overview = build_overview_rgba(&world, Some(&sprites));
+            emit_progress(&app_clone, "Extracting vanilla & modded sprites...", 66);
+            let sprites = SpriteStore::load_for_world(&world, &asset_paths);
 
-        emit_progress(&app_clone, "Ready", 100);
-        let load_ms = start.elapsed().as_millis() as u64;
-        Ok::<_, String>((world, sprites, overview, load_ms))
-    })
-    .await
-    .map_err(|e| format!("Background task failed: {e}"))??;
+            emit_progress(&app_clone, "Rendering 1px/tile world overview...", 86);
+            let overview = build_overview_rgba(&world, Some(&sprites));
+
+            emit_progress(&app_clone, "Ready", 100);
+            let load_ms = start.elapsed().as_millis() as u64;
+            Ok::<_, String>((world, sprites, analysis, overview, load_ms))
+        })
+        .await
+        .map_err(|e| format!("Background task failed: {e}"))??;
 
     let summary = WorldSummary {
         name: world.header.name.clone(),
@@ -151,6 +159,7 @@ async fn load_world(
 
     *state.world.write().unwrap() = Some(Arc::new(world));
     *state.sprites.write().unwrap() = Some(Arc::new(sprites));
+    *state.analysis.write().unwrap() = Some(Arc::new(analysis));
     *state.overview.write().unwrap() = Some(overview);
 
     Ok(summary)
@@ -163,6 +172,68 @@ fn get_overview(state: State<'_, AppState>) -> Result<Response, String> {
         Some(bytes) => Ok(Response::new(bytes.clone())),
         None => Err("No world loaded".to_string()),
     }
+}
+
+#[tauri::command]
+fn get_world_analysis(state: State<'_, AppState>) -> Result<WorldAnalysis, String> {
+    let guard = state.analysis.read().unwrap();
+    guard
+        .as_ref()
+        .map(|a| (**a).clone())
+        .ok_or_else(|| "No world loaded".to_string())
+}
+
+#[tauri::command]
+fn get_chests(state: State<'_, AppState>) -> Result<Vec<ChestSummaryLite>, String> {
+    let guard = state.world.read().unwrap();
+    let world = guard.as_ref().ok_or_else(|| "No world loaded".to_string())?;
+    Ok(world
+        .chests
+        .iter()
+        .map(|c| ChestSummaryLite {
+            index: c.index,
+            x: c.x,
+            y: c.y,
+            name: if c.name.is_empty() {
+                format!("Chest #{}", c.index)
+            } else {
+                c.name.clone()
+            },
+            item_count: c.item_count(),
+            item_names: c
+                .items
+                .iter()
+                .map(|i| format!("{} {}", i.mod_name, i.display_name))
+                .collect(),
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn get_chest_detail(state: State<'_, AppState>, index: usize) -> Result<ChestData, String> {
+    let guard = state.world.read().unwrap();
+    let world = guard.as_ref().ok_or_else(|| "No world loaded".to_string())?;
+    world
+        .chests
+        .get(index)
+        .cloned()
+        .ok_or_else(|| format!("Chest #{index} not found"))
+}
+
+#[tauri::command]
+async fn get_item_icons(
+    state: State<'_, AppState>,
+    keys: Vec<String>,
+) -> Result<HashMap<String, String>, String> {
+    let sprites = state
+        .sprites
+        .read()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "Sprites not loaded".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || sprites.get_item_icons(&keys))
+        .await
+        .map_err(|e| format!("Icon extraction failed: {e}"))
 }
 
 #[tauri::command]
@@ -207,6 +278,7 @@ fn inspect_tile(state: State<'_, AppState>, x: u32, y: u32) -> Option<TileHoverI
         tile_name: world.tile_display_name(cell.tile_id),
         wall_name: world.wall_display_name(cell.wall_id),
         liquid_name: liquid_name(cell.liquid_type).map(ToString::to_string),
+        chest_index: chest.map(|c| c.index),
         chest_name: chest.map(|c| {
             if c.name.is_empty() {
                 format!("Chest #{}", c.index)
@@ -214,7 +286,7 @@ fn inspect_tile(state: State<'_, AppState>, x: u32, y: u32) -> Option<TileHoverI
                 c.name.clone()
             }
         }),
-        chest_items: chest.map(|c| c.item_count),
+        chest_items: chest.map(|c| c.item_count()),
         tile_is_modded: cell.has_tile() && cell.tile_id >= MOD_TILE_BASE,
         wall_is_modded: cell.has_wall() && cell.wall_id >= MOD_WALL_BASE,
     })
@@ -227,6 +299,7 @@ pub fn run() {
         .manage(AppState {
             world: RwLock::new(None),
             sprites: RwLock::new(None),
+            analysis: RwLock::new(None),
             overview: RwLock::new(None),
             asset_paths: RwLock::new(asset_paths),
         })
@@ -234,6 +307,10 @@ pub fn run() {
             scan_worlds,
             load_world,
             get_overview,
+            get_world_analysis,
+            get_chests,
+            get_chest_detail,
+            get_item_icons,
             render_chunk,
             inspect_tile,
             get_asset_paths,

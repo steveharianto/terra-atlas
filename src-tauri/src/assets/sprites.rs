@@ -35,6 +35,9 @@ pub struct SpriteStore {
     pub mod_tile_colors: Vec<[u8; 3]>,
     pub mod_wall_colors: Vec<[u8; 3]>,
     pub stats: SpriteStats,
+    paths: AssetPaths,
+    tmod_map: HashMap<String, PathBuf>,
+    item_icon_cache: std::sync::RwLock<HashMap<String, String>>,
 }
 
 fn cache_file_key(prefix: &str, src_path: &Path) -> String {
@@ -136,11 +139,16 @@ impl SpriteStore {
             mod_tile_colors,
             mod_wall_colors,
             stats: SpriteStats::default(),
+            paths: AssetPaths::discover(),
+            tmod_map: HashMap::new(),
+            item_icon_cache: std::sync::RwLock::new(HashMap::new()),
         }
     }
 
     pub fn load_for_world(world: &WorldData, paths: &AssetPaths) -> Self {
         let mut store = Self::empty(world);
+        store.paths = paths.clone();
+        store.tmod_map = find_tmod_files(paths);
         let sprites_cache = paths.cache_dir.join("sprites").join("v1");
         let vanilla_cache = sprites_cache.join("vanilla");
 
@@ -241,7 +249,7 @@ impl SpriteStore {
         }
 
         if !needed_mods.is_empty() {
-            let tmod_map: HashMap<String, PathBuf> = find_tmod_files(paths);
+            let tmod_map = &store.tmod_map;
             let archives: HashMap<String, TmodArchive> = needed_mods
                 .into_par_iter()
                 .filter_map(|mod_name| {
@@ -334,4 +342,132 @@ impl SpriteStore {
             self.vanilla_walls.get(&wall_id)
         }
     }
+
+    /// Extract and PNG-encode item icons on demand (`v:<id>` or `m:<ModName>:<ItemName>`).
+    /// Returns a map of `icon_key -> "data:image/png;base64,..."`.
+    pub fn get_item_icons(&self, keys: &[String]) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        let mut missing = Vec::new();
+        {
+            let cache = self.item_icon_cache.read().unwrap();
+            for k in keys {
+                if let Some(url) = cache.get(k) {
+                    out.insert(k.clone(), url.clone());
+                } else {
+                    missing.push(k.clone());
+                }
+            }
+        }
+        if missing.is_empty() {
+            return out;
+        }
+
+        let item_cache_dir = self.paths.cache_dir.join("sprites").join("v1").join("items");
+        let mut newly_loaded: Vec<(String, String)> = Vec::new();
+
+        // Lazy-open only the `.tmod` archives needed for missing modded items.
+        let mut open_archives: HashMap<String, TmodArchive> = HashMap::new();
+        for key in &missing {
+            if let Some(rest) = key.strip_prefix("m:") {
+                if let Some((mod_name, _)) = rest.split_once(':') {
+                    if !open_archives.contains_key(mod_name) {
+                        if let Some(path) = self.tmod_map.get(mod_name) {
+                            if let Ok(arch) = TmodArchive::open(path) {
+                                open_archives.insert(mod_name.to_string(), arch);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for key in missing {
+            let sheet_opt = if let Some(id_str) = key.strip_prefix("v:") {
+                id_str.parse::<i32>().ok().and_then(|id| {
+                    let images = self.paths.terraria_images.as_ref()?;
+                    let xnb = images.join(format!("Item_{id}.xnb"));
+                    if !xnb.is_file() {
+                        return None;
+                    }
+                    let cpath = item_cache_dir.join(cache_file_key(&format!("vi_{id}"), &xnb));
+                    if let Some(cached) = read_cached_sprite(&cpath) {
+                        return Some(cached);
+                    }
+                    let s = decode_xnb_texture(&xnb).ok()?;
+                    write_cached_sprite(&cpath, &s);
+                    Some(s)
+                })
+            } else if let Some(rest) = key.strip_prefix("m:") {
+                rest.split_once(':').and_then(|(mod_name, item_name)| {
+                    let arch = open_archives.get(mod_name)?;
+                    let entry = arch.find_sprite("items", item_name)?;
+                    let cpath = item_cache_dir
+                        .join(mod_name)
+                        .join(cache_file_key(&format!("mi_{item_name}"), &arch.path));
+                    if let Some(cached) = read_cached_sprite(&cpath) {
+                        return Some(cached);
+                    }
+                    let s = arch.extract_sprite(entry).ok()?;
+                    write_cached_sprite(&cpath, &s);
+                    Some(s)
+                })
+            } else {
+                None
+            };
+
+            if let Some(sheet) = sheet_opt {
+                if let Some(data_url) = encode_sheet_png_data_url(&sheet) {
+                    out.insert(key.clone(), data_url.clone());
+                    newly_loaded.push((key, data_url));
+                }
+            }
+        }
+
+        if !newly_loaded.is_empty() {
+            let mut cache = self.item_icon_cache.write().unwrap();
+            for (k, v) in newly_loaded {
+                cache.insert(k, v);
+            }
+        }
+        out
+    }
+}
+
+fn encode_sheet_png_data_url(sheet: &SpriteSheet) -> Option<String> {
+    if sheet.width == 0 || sheet.height == 0 {
+        return None;
+    }
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, sheet.width, sheet.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().ok()?;
+        writer.write_image_data(&sheet.rgba).ok()?;
+    }
+    Some(format!("data:image/png;base64,{}", base64_encode(&png_bytes)))
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }

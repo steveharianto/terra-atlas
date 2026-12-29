@@ -68,12 +68,118 @@ pub struct ModEntry {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ChestSummary {
+pub struct ChestItem {
+    pub slot: u8,
+    pub mod_name: String,
+    pub item_id: Option<i32>,
+    pub item_name: String,
+    pub display_name: String,
+    pub stack: i32,
+    pub prefix: Option<String>,
+    pub icon_key: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChestData {
+    pub index: usize,
+    pub x: i32,
+    pub y: i32,
+    pub name: String,
+    pub items: Vec<ChestItem>,
+}
+
+impl ChestData {
+    pub fn item_count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChestSummaryLite {
     pub index: usize,
     pub x: i32,
     pub y: i32,
     pub name: String,
     pub item_count: usize,
+    pub item_names: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VanillaBossFlags {
+    pub downed_boss_1: bool,      // Eye of Cthulhu
+    pub downed_boss_2: bool,      // EoW / BoC
+    pub downed_boss_3: bool,      // Skeletron
+    pub downed_queen_bee: bool,   // Queen Bee
+    pub downed_mech_boss_1: bool, // Destroyer
+    pub downed_mech_boss_2: bool, // Twins
+    pub downed_mech_boss_3: bool, // Skeletron Prime
+    pub downed_plant_boss: bool,  // Plantera
+    pub downed_golem_boss: bool,  // Golem
+    pub downed_slime_king: bool,  // King Slime
+    pub hard_mode: bool,          // Wall of Flesh
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalamityMetadata {
+    pub downed_flags: Vec<String>,
+    /// `(lab_name, tile_x, tile_y)` converted from world pixels (divided by 16).
+    pub lab_centers: Vec<(String, i32, i32)>,
+    pub sulph_sea_y_start: Option<i32>,
+    pub astral_y_start: Option<i32>,
+    pub abyss_chasm_bottom: Option<i32>,
+    pub abyss_side_left: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiomeRegion {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub color: [u8; 3],
+    pub center_x: i32,
+    pub center_y: i32,
+    pub min_x: i32,
+    pub min_y: i32,
+    pub max_x: i32,
+    pub max_y: i32,
+    pub is_modded: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapMarker {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub detail: String,
+    pub x: i32,
+    pub y: i32,
+    pub color: [u8; 3],
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BossStatus {
+    pub id: String,
+    pub name: String,
+    pub mod_name: String,
+    pub downed: bool,
+    pub note: String,
+    pub target_x: Option<i32>,
+    pub target_y: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldAnalysis {
+    pub biomes: Vec<BiomeRegion>,
+    pub markers: Vec<MapMarker>,
+    pub bosses: Vec<BossStatus>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -93,6 +199,7 @@ pub struct WorldHeader {
     pub surface_layer: f64,
     pub rock_layer: f64,
     pub is_crimson: bool,
+    pub vanilla_bosses: VanillaBossFlags,
 }
 
 pub struct WorldData {
@@ -101,8 +208,9 @@ pub struct WorldData {
     pub tiles: Vec<TileCell>,
     pub mod_tiles: Vec<ModEntry>,
     pub mod_walls: Vec<ModEntry>,
-    pub chests: Vec<ChestSummary>,
+    pub chests: Vec<ChestData>,
     pub used_mods: Vec<String>,
+    pub calamity: Option<CalamityMetadata>,
     pub has_twld: bool,
 }
 
@@ -162,7 +270,7 @@ impl WorldData {
         }
     }
 
-    pub fn chest_at(&self, x: u32, y: u32) -> Option<&ChestSummary> {
+    pub fn chest_at(&self, x: u32, y: u32) -> Option<&ChestData> {
         let xi = x as i32;
         let yi = y as i32;
         self.chests
@@ -213,6 +321,7 @@ pub struct TileHoverInfo {
     pub tile_name: Option<String>,
     pub wall_name: Option<String>,
     pub liquid_name: Option<String>,
+    pub chest_index: Option<usize>,
     pub chest_name: Option<String>,
     pub chest_items: Option<usize>,
     pub tile_is_modded: bool,
@@ -227,4 +336,21 @@ pub fn liquid_name(liquid_type: u8) -> Option<&'static str> {
         LIQUID_SHIMMER => Some("Shimmer"),
         _ => None,
     }
+}
+
+/// Convert PascalCase identifiers like `AbyssalTreasure` into `Abyssal Treasure`.
+pub fn format_pascal_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 6);
+    let chars: Vec<char> = name.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        if i > 0 && c.is_ascii_uppercase() {
+            let prev = chars[i - 1];
+            let next_lower = chars.get(i + 1).map(|n| n.is_ascii_lowercase()).unwrap_or(false);
+            if prev.is_ascii_lowercase() || (prev.is_ascii_uppercase() && next_lower) {
+                out.push(' ');
+            }
+        }
+        out.push(c);
+    }
+    out
 }

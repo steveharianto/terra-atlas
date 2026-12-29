@@ -53,10 +53,79 @@ export interface TileHoverInfo {
   tileName: string | null;
   wallName: string | null;
   liquidName: string | null;
+  chestIndex: number | null;
   chestName: string | null;
   chestItems: number | null;
   tileIsModded: boolean;
   wallIsModded: boolean;
+}
+
+export interface BiomeRegion {
+  id: string;
+  name: string;
+  category: string;
+  color: [number, number, number];
+  centerX: number;
+  centerY: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  isModded: boolean;
+}
+
+export interface MapMarker {
+  id: string;
+  name: string;
+  category: string;
+  detail: string;
+  x: number;
+  y: number;
+  color: [number, number, number];
+}
+
+export interface BossStatus {
+  id: string;
+  name: string;
+  modName: string;
+  downed: boolean;
+  note: string;
+  targetX: number | null;
+  targetY: number | null;
+}
+
+export interface WorldAnalysis {
+  biomes: BiomeRegion[];
+  markers: MapMarker[];
+  bosses: BossStatus[];
+}
+
+export interface ChestSummaryLite {
+  index: number;
+  x: number;
+  y: number;
+  name: string;
+  itemCount: number;
+  itemNames: string[];
+}
+
+export interface ChestItem {
+  slot: number;
+  modName: string;
+  itemId: number | null;
+  itemName: string;
+  displayName: string;
+  stack: number;
+  prefix: string | null;
+  iconKey: string;
+}
+
+export interface ChestData {
+  index: number;
+  x: number;
+  y: number;
+  name: string;
+  items: ChestItem[];
 }
 
 export interface LoadProgress {
