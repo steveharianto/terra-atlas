@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+dist/
+src-tauri/target/
+
+# Local caches & build artifacts
+.cache/
+*.log
+
+# Game assets & saves (never commit)
+*.wld
+*.twld
+*.wld.bak*
+*.twld.bak*
+*.xnb
+*.tmod
+*.rawimg
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

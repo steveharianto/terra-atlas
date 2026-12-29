@@ -1,0 +1,229 @@
+use serde::Serialize;
+
+pub const NO_TILE: u16 = u16::MAX;
+pub const MOD_TILE_BASE: u16 = 10_000;
+pub const MOD_WALL_BASE: u16 = 10_000;
+
+pub const LIQUID_NONE: u8 = 0;
+pub const LIQUID_WATER: u8 = 1;
+pub const LIQUID_LAVA: u8 = 2;
+pub const LIQUID_HONEY: u8 = 3;
+pub const LIQUID_SHIMMER: u8 = 4;
+
+/// Compact per-tile representation (12 bytes).
+/// For an 8400x2400 world (~20.16M tiles), the full grid takes ~242 MB.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TileCell {
+    /// `u16::MAX` = empty, `0..10000` = vanilla tile ID, `>= 10000` = `MOD_TILE_BASE + index`
+    pub tile_id: u16,
+    /// `0` = empty, `1..10000` = vanilla wall ID, `>= 10000` = `MOD_WALL_BASE + index`
+    pub wall_id: u16,
+    pub frame_x: i16,
+    pub frame_y: i16,
+    pub liquid_amount: u8,
+    pub liquid_type: u8,
+    pub tile_color: u8,
+    pub wall_color: u8,
+}
+
+impl TileCell {
+    #[inline]
+    pub const fn empty() -> Self {
+        Self {
+            tile_id: NO_TILE,
+            wall_id: 0,
+            frame_x: 0,
+            frame_y: 0,
+            liquid_amount: 0,
+            liquid_type: LIQUID_NONE,
+            tile_color: 0,
+            wall_color: 0,
+        }
+    }
+
+    #[inline]
+    pub fn has_tile(&self) -> bool {
+        self.tile_id != NO_TILE
+    }
+
+    #[inline]
+    pub fn has_wall(&self) -> bool {
+        self.wall_id != 0
+    }
+
+    #[inline]
+    pub fn has_liquid(&self) -> bool {
+        self.liquid_type != LIQUID_NONE && self.liquid_amount > 0
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModEntry {
+    pub mod_name: String,
+    pub name: String,
+    pub framed: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChestSummary {
+    pub index: usize,
+    pub x: i32,
+    pub y: i32,
+    pub name: String,
+    pub item_count: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldHeader {
+    pub name: String,
+    pub seed: String,
+    pub version: i32,
+    pub world_id: i32,
+    pub width: u32,
+    pub height: u32,
+    pub game_mode: i32,
+    pub spawn_x: i32,
+    pub spawn_y: i32,
+    pub dungeon_x: i32,
+    pub dungeon_y: i32,
+    pub surface_layer: f64,
+    pub rock_layer: f64,
+    pub is_crimson: bool,
+}
+
+pub struct WorldData {
+    pub header: WorldHeader,
+    /// Row-major grid of length `width * height`, indexed `y * width + x`.
+    pub tiles: Vec<TileCell>,
+    pub mod_tiles: Vec<ModEntry>,
+    pub mod_walls: Vec<ModEntry>,
+    pub chests: Vec<ChestSummary>,
+    pub used_mods: Vec<String>,
+    pub has_twld: bool,
+}
+
+impl WorldData {
+    #[inline]
+    pub fn tile_at(&self, x: u32, y: u32) -> Option<&TileCell> {
+        if x >= self.header.width || y >= self.header.height {
+            return None;
+        }
+        let idx = (y as usize) * (self.header.width as usize) + (x as usize);
+        self.tiles.get(idx)
+    }
+
+    pub fn depth_layer(&self, y: u32) -> &'static str {
+        let yf = y as f64;
+        let surface = self.header.surface_layer;
+        let rock = self.header.rock_layer;
+        let underworld = (self.header.height as f64) - 200.0;
+        if yf < surface * 0.35 {
+            "Space"
+        } else if yf < surface {
+            "Surface"
+        } else if yf < rock {
+            "Underground"
+        } else if yf < underworld {
+            "Cavern"
+        } else {
+            "Underworld"
+        }
+    }
+
+    pub fn tile_display_name(&self, tile_id: u16) -> Option<String> {
+        if tile_id == NO_TILE {
+            None
+        } else if tile_id >= MOD_TILE_BASE {
+            let idx = (tile_id - MOD_TILE_BASE) as usize;
+            self.mod_tiles
+                .get(idx)
+                .map(|m| format!("{}:{}", m.mod_name, m.name))
+                .or_else(|| Some(format!("ModTile #{idx}")))
+        } else {
+            Some(crate::world::vanilla_data::vanilla_tile_name(tile_id))
+        }
+    }
+
+    pub fn wall_display_name(&self, wall_id: u16) -> Option<String> {
+        if wall_id == 0 {
+            None
+        } else if wall_id >= MOD_WALL_BASE {
+            let idx = (wall_id - MOD_WALL_BASE) as usize;
+            self.mod_walls
+                .get(idx)
+                .map(|m| format!("{}:{}", m.mod_name, m.name))
+                .or_else(|| Some(format!("ModWall #{idx}")))
+        } else {
+            Some(crate::world::vanilla_data::vanilla_wall_name(wall_id))
+        }
+    }
+
+    pub fn chest_at(&self, x: u32, y: u32) -> Option<&ChestSummary> {
+        let xi = x as i32;
+        let yi = y as i32;
+        self.chests
+            .iter()
+            .find(|c| (xi == c.x || xi == c.x + 1) && (yi == c.y || yi == c.y + 1))
+    }
+
+    pub fn game_mode_label(&self) -> &'static str {
+        match self.header.game_mode {
+            0 => "Classic",
+            1 => "Expert",
+            2 => "Master",
+            3 => "Journey",
+            _ => "Unknown",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldSummary {
+    pub name: String,
+    pub seed: String,
+    pub version: i32,
+    pub width: u32,
+    pub height: u32,
+    pub game_mode: String,
+    pub is_crimson: bool,
+    pub has_twld: bool,
+    pub mod_tile_count: usize,
+    pub mod_wall_count: usize,
+    pub chest_count: usize,
+    pub used_mods: Vec<String>,
+    pub spawn_x: i32,
+    pub spawn_y: i32,
+    pub surface_layer: f64,
+    pub rock_layer: f64,
+    pub load_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileHoverInfo {
+    pub x: u32,
+    pub y: u32,
+    pub depth_layer: String,
+    pub tile_name: Option<String>,
+    pub wall_name: Option<String>,
+    pub liquid_name: Option<String>,
+    pub chest_name: Option<String>,
+    pub chest_items: Option<usize>,
+    pub tile_is_modded: bool,
+    pub wall_is_modded: bool,
+}
+
+pub fn liquid_name(liquid_type: u8) -> Option<&'static str> {
+    match liquid_type {
+        LIQUID_WATER => Some("Water"),
+        LIQUID_LAVA => Some("Lava"),
+        LIQUID_HONEY => Some("Honey"),
+        LIQUID_SHIMMER => Some("Shimmer"),
+        _ => None,
+    }
+}
