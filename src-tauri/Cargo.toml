@@ -1,6 +1,6 @@
 [package]
 name = "terra-atlas"
-version = "0.1.1"
+version = "0.1.2"
 description = "Desktop Terraria + tModLoader world map viewer"
 edition = "2021"
 

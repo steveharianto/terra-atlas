@@ -145,6 +145,11 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
     if version >= 267 {
         let _zenith = read_bool(&mut cur)?;
     }
+    // Terraria 1.4.5 (v280+) added 9 bytes of secret-seed / world-option flags before creation_time.
+    if version >= 280 {
+        let mut _v145_flags = [0u8; 9];
+        cur.read_exact(&mut _v145_flags)?;
+    }
     if version >= 141 {
         let _creation_time = cur.read_i64::<LittleEndian>()?;
     }
@@ -337,19 +342,27 @@ pub fn parse_wld(path: &Path) -> Result<WorldData, WldError> {
     // === Section 2: Chests ===
     cur.seek(SeekFrom::Start(section_offsets[2]))?;
     let chest_count = cur.read_i16::<LittleEndian>()? as usize;
-    let max_items = cur.read_i16::<LittleEndian>()? as usize;
+    let global_max_items = if version < 294 {
+        Some(cur.read_i16::<LittleEndian>()? as usize)
+    } else {
+        None
+    };
     let mut chests = Vec::with_capacity(chest_count);
     for idx in 0..chest_count {
         let cx = cur.read_i32::<LittleEndian>()?;
         let cy = cur.read_i32::<LittleEndian>()?;
         let cname = read_7bit_string(&mut cur)?;
+        let max_items = match global_max_items {
+            Some(m) => m,
+            None => cur.read_i32::<LittleEndian>()? as usize,
+        };
         let mut items = Vec::new();
         for slot in 0..max_items {
             let stack = cur.read_i16::<LittleEndian>()?;
             if stack > 0 {
                 let net_id = cur.read_i32::<LittleEndian>()?;
                 let prefix_id = cur.read_u8()?;
-                if net_id > 0 && slot < 40 {
+                if net_id > 0 && slot < max_items.min(255) {
                     let display = vanilla_item_name(net_id);
                     items.push(ChestItem {
                         slot: slot as u8,

@@ -398,15 +398,17 @@ pub fn analyze_world(world: &WorldData) -> WorldAnalysis {
         y: world.header.spawn_y,
         color: [86, 230, 128],
     });
-    markers.push(MapMarker {
-        id: "dungeon_entrance".into(),
-        name: "Dungeon (Skeletron)".into(),
-        category: "Dungeon".into(),
-        detail: "Talk to the Old Man at night to summon Skeletron".into(),
-        x: world.header.dungeon_x,
-        y: world.header.dungeon_y,
-        color: [98, 148, 224],
-    });
+    if world.header.dungeon_x >= 0 && world.header.dungeon_y >= 0 {
+        markers.push(MapMarker {
+            id: "dungeon_entrance".into(),
+            name: "Dungeon (Skeletron)".into(),
+            category: "Dungeon".into(),
+            detail: "Talk to the Old Man at night to summon Skeletron".into(),
+            x: world.header.dungeon_x,
+            y: world.header.dungeon_y,
+            color: [98, 148, 224],
+        });
+    }
 
     for (i, &(x, y)) in lihzahrd_altars.iter().enumerate() {
         markers.push(MapMarker {

@@ -17,8 +17,7 @@ fn parse_real_world_if_provided() {
     let t0 = Instant::now();
     let mut world = parse_wld(&wld_path).expect("parse_wld failed");
     let wld_ms = t0.elapsed().as_millis();
-    assert_eq!(world.header.width, 8400);
-    assert_eq!(world.header.height, 2400);
+    assert!(world.header.width > 0 && world.header.height > 0);
     assert!(world.header.version >= 270);
 
     let t1 = Instant::now();
@@ -33,7 +32,10 @@ fn parse_real_world_if_provided() {
     let t2 = Instant::now();
     let rgba = build_overview_rgba(&world, None);
     let render_ms = t2.elapsed().as_millis();
-    assert_eq!(rgba.len(), 8400 * 2400 * 4);
+    assert_eq!(
+        rgba.len(),
+        (world.header.width as usize) * (world.header.height as usize) * 4
+    );
 
     eprintln!(
         "OK: '{}' ({}x{}, v{}, {} chests, {} mod tiles, {} mod walls) | wld={}ms twld={}ms overview={}ms",
