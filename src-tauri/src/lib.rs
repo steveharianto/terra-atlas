@@ -56,6 +56,22 @@ fn scan_worlds() -> Vec<WorldFileEntry> {
 }
 
 #[tauri::command]
+fn get_initial_world() -> Option<String> {
+    let arg = std::env::args().nth(1)?;
+    let p = PathBuf::from(&arg);
+    if p.is_file()
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("wld"))
+            .unwrap_or(false)
+    {
+        Some(arg)
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
 fn get_asset_paths(state: State<'_, AppState>) -> AssetPaths {
     state.asset_paths.read().unwrap().clone()
 }
@@ -346,6 +362,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_worlds,
+            get_initial_world,
             load_world,
             get_overview,
             get_world_analysis,

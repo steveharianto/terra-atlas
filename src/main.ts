@@ -802,3 +802,10 @@ void getCurrentWebview().onDragDropEvent((event) => {
 });
 
 void refreshWorlds();
+void invoke<string | null>("get_initial_world")
+  .then((initialPath) => {
+    if (initialPath) {
+      void openWorld(initialPath, null);
+    }
+  })
+  .catch(() => {});
