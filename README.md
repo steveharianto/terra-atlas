@@ -164,6 +164,22 @@ terra-atlas/
 
 ---
 
+## FAQ
+
+**Is there a map viewer for Terraria Calamity Mod (`.twld`) worlds?**  
+Yes. Terra Atlas reads both vanilla `.wld` and tModLoader `.twld` files directly, so Calamity biomes (`Abyss`, `Sunken Sea`, `Sulphurous Sea`, `Brimstone Crag`, `Astral Infection`), all 6 Draedon Labs, and modded blocks render with exact sprites extracted from your local mods.
+
+**How is Terra Atlas different from TerraMap or TEdit?**  
+TerraMap and TEdit focus on vanilla `.wld` files, which leaves modded blocks and structures blank. Terra Atlas is a read-only desktop viewer built specifically for both vanilla (1.4.4 & 1.4.5) and modded tModLoader worlds, including searchable Magic Storage Heart and chest inspection.
+
+**Can Terra Atlas find Draedon Labs (including the Sunken Sea Lab) and Shimmer?**  
+Yes. It parses Calamity's `MiscWorldStateSystem` lab coordinates to pin all 6 Draedon Labs automatically and reveals the full world without fog of war so you can locate the Aether/Shimmer, Dungeon, Temple, hives, and Planetoids immediately.
+
+**Does Terra Atlas modify my world or bundle copyrighted game assets?**  
+No. It is strictly read-only and extracts sprites dynamically from your own locally installed Terraria and tModLoader mods.
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).
