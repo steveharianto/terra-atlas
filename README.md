@@ -1,42 +1,20 @@
 <div align="center">
 
-<h1>🗺️ Terra Atlas</h1>
+<h1>Terra Atlas</h1>
 
-<p><strong>Explore every block, chest, and lab. Leave the fog of war behind.</strong></p>
+<p><strong>View your entire Terraria, tModLoader &amp; Calamity world — no fog of war.</strong></p>
 
 <p>
   <a href="https://github.com/steveharianto/terra-atlas/releases/latest">
-    <img src="https://img.shields.io/github/v/release/steveharianto/terra-atlas?style=for-the-badge&color=0096ff&label=RELEASE" alt="Release" />
+    <img src="https://img.shields.io/badge/Download_for_Windows-Latest_Release-1f6feb?style=for-the-badge" alt="Download for Windows" />
   </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/steveharianto/terra-atlas?style=for-the-badge&color=4caf50" alt="License" />
-  </a>
-  <a href="https://github.com/steveharianto/terra-atlas/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/steveharianto/terra-atlas/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI" />
-  </a>
-  <img src="https://img.shields.io/badge/PLATFORM-WINDOWS%20x64-6c5ce7?style=for-the-badge" alt="Platform Windows x64" />
-  <img src="https://img.shields.io/badge/BUILT%20WITH-TAURI%20v2-24c8db?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri v2" />
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Terraria-1.4.4%20%26%201.4.5-3ecf6e?style=flat-square" alt="Terraria 1.4.4 & 1.4.5" />
-  <img src="https://img.shields.io/badge/tModLoader-Supported-f5a623?style=flat-square" alt="tModLoader" />
-  <img src="https://img.shields.io/badge/Calamity%20Mod-Biomes%20%26%20Labs-e74c3c?style=flat-square" alt="Calamity Mod" />
-  <img src="https://img.shields.io/badge/Magic%20Storage-TileEntity%20Inspector-b980ff?style=flat-square" alt="Magic Storage" />
-  <img src="https://img.shields.io/badge/Rust-Backend-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
-  <img src="https://img.shields.io/badge/TypeScript-Frontend-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-</p>
-
-<p>
-  A fast, lightweight desktop <strong>Terraria + tModLoader</strong> world map viewer with exact sprites extracted dynamically from your local game and mods.
-</p>
-
-<p>
-  <a href="https://github.com/steveharianto/terra-atlas/releases/latest"><strong>⬇️ Download</strong></a> ·
-  <a href="#screenshots"><strong>🖼️ Screenshots</strong></a> ·
-  <a href="#features"><strong>✨ Features</strong></a> ·
-  <a href="#build--run-windows"><strong>🛠️ Build & Run</strong></a> ·
-  <a href="#keyboard-shortcuts"><strong>⌨️ Shortcuts</strong></a>
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#how-to-use">How to Use</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#for-developers">For Developers</a>
 </p>
 
 </div>
@@ -47,20 +25,20 @@
 
 <table>
   <tr>
-    <th align="center" width="50%">Full World Overview &amp; Biome Navigation</th>
-    <th align="center" width="50%">Zoomed-In Exact Sprites (Vanilla + Magic Storage)</th>
+    <th align="center" width="50%">Full World Overview &amp; Biomes</th>
+    <th align="center" width="50%">Zoomed-In Sprites (Vanilla + Magic Storage)</th>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/app-overview.png" alt="Terra Atlas desktop app showing full world overview, biome sidebar, and markers" width="100%" />
+      <img src="docs/screenshots/app-overview.png" alt="Terra Atlas full world overview with biome sidebar and markers" width="100%" />
     </td>
     <td align="center">
       <img src="docs/screenshots/sprites-base.png" alt="Zoomed-in exact sprites showing Spawn Base, wood walls, platforms, and Magic Storage" width="100%" />
     </td>
   </tr>
   <tr>
-    <th align="center" width="50%">Calamity Mod Planetoid Lab Sprites</th>
-    <th align="center" width="50%">Terraria 1.4.5 (v329) Vanilla World Support</th>
+    <th align="center" width="50%">Calamity Mod Draedon Lab</th>
+    <th align="center" width="50%">Terraria 1.4.5 Vanilla World</th>
   </tr>
   <tr>
     <td align="center">
@@ -74,43 +52,51 @@
 
 ---
 
-## Features
+## What It Does
 
-- **Drag-and-drop, CLI & auto-scan loading:** Drop a `.wld` (+ optional `.twld`), pass a `.wld` path on launch (`terra-atlas.exe world.wld`), or pick from auto-detected worlds in `Documents\My Games\Terraria\tModLoader\Worlds` and vanilla `Worlds`.
-- **Automatic Terraria 1.4.4 (`v279`) & 1.4.5 (`v329`) support:** Detects world format version automatically from bytes `0..4`, including 1.4.5 header flags and per-chest slot counts.
-- **Full map, no fog, dual-LOD rendering:**
-  - Smooth pan and cursor-anchored zoom across Large (`8400×2400`, ~20M tiles) worlds.
-  - **Overview LOD (`< 4 px/tile`):** crisp 1 px/tile map rendered in parallel with `rayon`.
-  - **Sprite LOD (`≥ 4 px/tile`):** streamed `32×32` tile chunks (`512×512` RGBA8) using exact vanilla `.xnb` and modded `.tmod`/`.rawimg`/`.png` sprites with `frameX`/`frameY`, `+8px` wall interior cores, `frame_important` handling, and 4-neighbor auto-framing.
-- **Hover tooltip:** Exact `(X, Y)` coordinates, depth layer (`Space` / `Surface` / `Underground` / `Cavern` / `Underworld`), vanilla or modded tile/wall names, liquid type, chest info, and Magic Storage heart info.
-- **Biomes & Calamity metadata:**
-  - Detects vanilla and Calamity biomes (`Sulphurous Sea`, `Abyss`, `Sunken Sea`, `Brimstone Crag`, `Astral Infection`) sorted left-to-right by center X with click-to-pan/zoom navigation.
-  - Reads Calamity `MiscWorldStateSystem` lab coordinates (all 6 Draedon Labs) and `DownedBossSystem` flags.
-- **Fixed markers & boss progression:**
-  - World Spawn, Dungeon, Lihzahrd Altar (Golem), Bee Hive Larvae (Queen Bee), Crimson Hearts / Shadow Orbs, Plantera's Bulbs, Demon/Crimson Altars, Draedon Labs, Planetoids, and Magic Storage Hearts.
-  - Vanilla + Calamity boss progression checklist with biome/summon notes for bosses without fixed tile coordinates.
-- **Chests & Magic Storage inspector:**
-  - Searchable sidebar across all chests and Magic Storage networks (filter by name, item, or mod).
-  - Click any chest pin or Magic Storage Heart to open the inspector with **exact vanilla and modded item icons**, stack counts, and prefixes.
-- **Local sprite cache & configurable paths:** Extracted sprites are cached locally under `%LOCALAPPDATA%\terra-atlas\cache` (never inside the repo). Auto-detected Steam/Terraria/Workshop paths can be overridden or cache-cleared via **Settings**.
-
-> **Disclaimer:** Terra Atlas is an unofficial fan-made tool and is not affiliated with or endorsed by Re-Logic, tModLoader, Calamity Mod, or Magic Storage. **No copyrighted game assets, mod assets, or world saves are bundled in this repository.** All sprites are extracted dynamically at runtime from your own locally installed Terraria and tModLoader mods.
+- **Works with modded worlds (`.twld`)** — unlike most map viewers, Calamity biomes (`Abyss`, `Sunken Sea`, `Sulphurous Sea`, `Brimstone Crag`, `Astral Infection`) and modded blocks actually show up.
+- **Find anything fast** — pins all **6 Draedon Labs**, **Spawn**, **Dungeon**, **Temple**, **Hives**, **Plantera's Bulbs**, **Altars**, **Planetoids**, and **Magic Storage Hearts** (plus **Shimmer** with no fog of war).
+- **Search your chests & Magic Storage** — filter items across every chest and Magic Storage network with item icons, stacks, and prefixes.
+- **Real in-game sprites** — zooms smoothly from the whole world down to exact vanilla and modded sprites loaded from your own installed game.
+- **Supports Terraria 1.4.4 & 1.4.5** — read-only and never modifies your world save.
 
 ---
 
-## Keyboard Shortcuts
+## How to Use
 
-| Key | Action |
-| --- | --- |
-| `R` or `0` | Reset view (fit entire world) |
-| `S` | Jump to World Spawn |
-| `B` | Toggle left sidebar |
-| `+` / `=` / `-` | Zoom in / out |
-| `Esc` | Close inspector drawer or settings modal |
+1. Download the latest Windows installer from **[Releases](https://github.com/steveharianto/terra-atlas/releases/latest)**.
+2. Run **Terra Atlas** (if Windows SmartScreen shows a warning, click *More info → Run anyway* — the app is unsigned and open source).
+3. Pick a world from the auto-detected list, or drag and drop any `.wld` file onto the window (if you have a `.twld` with the same name in the same folder, it loads automatically).
+
+**Shortcuts:** `R` / `0` Fit world · `S` Jump to Spawn · `B` Toggle sidebar · `+` / `-` Zoom · `Esc` Close panel
 
 ---
 
-## Build & Run (Windows)
+## FAQ
+
+**Is there a map viewer for Terraria Calamity Mod (`.twld`) worlds?**  
+Yes. Terra Atlas reads both vanilla `.wld` and tModLoader `.twld` files directly, so Calamity biomes, Draedon Labs, and modded blocks render properly with sprites from your local mods.
+
+**How is Terra Atlas different from TerraMap or TEdit?**  
+TerraMap and TEdit focus on vanilla `.wld` files, leaving modded tiles and structures blank. Terra Atlas is a read-only desktop viewer built for both vanilla (1.4.4 & 1.4.5) and modded tModLoader worlds, including searchable Magic Storage and chest inspection.
+
+**Can it help find Draedon Labs (like the Sunken Sea Lab) and Shimmer?**  
+Yes. All 6 Draedon Labs are pinned automatically, and the entire map is revealed with no fog so you can find the Aether/Shimmer, Dungeon, Temple, hives, and Planetoids right away.
+
+**Is it safe for my world save?**  
+Yes. Terra Atlas is strictly read-only and never edits `.wld` or `.twld` files. No copyrighted game assets, mod assets, or world saves are bundled in this repo.
+
+---
+
+## For Developers
+
+<details>
+<summary>Build from source, technical details &amp; project structure</summary>
+
+### Tech Stack
+- **Backend:** Rust, Tauri v2, `rayon` parallel overview rendering, binary `.wld` (`v279` / `v329`) and GZip NBT `.twld` parsers
+- **Frontend:** TypeScript, Vite, dual-LOD canvas (`< 4 px/tile` overview, `≥ 4 px/tile` streamed `32×32` sprite chunks)
+- **Sprite Cache:** `%LOCALAPPDATA%\terra-atlas\cache` (configurable paths in Settings)
 
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (v20+ recommended)
@@ -132,54 +118,33 @@ The Windows single-file NSIS installer is written to `src-tauri\target\release\b
 
 ### Tests
 ```powershell
-# CI mode (no personal world required; local-file tests skip gracefully)
 cd src-tauri
 cargo test --release
 
-# Optional: run full integration tests against your own world
+# Optional: full integration test against a local world
 $env:TERRA_ATLAS_TEST_WLD = "C:\path\to\YourWorld.wld"
 cargo test --release -- --nocapture
 ```
 
----
-
-## Project Structure
-
+### Project Structure
 ```text
 terra-atlas/
 ├── docs/screenshots/     # README showcase screenshots
-├── src/                  # TypeScript + Vite frontend (map canvas, sidebar, inspector UI)
-├── src-tauri/
-│   └── src/
-│       ├── assets/       # Steam/mod discovery, .xnb decoder, .tmod/.rawimg extractor, cache
-│       ├── parsers/      # Binary .wld (1.4.4 & 1.4.5) and GZip NBT .twld parsers
-│       ├── render/       # Parallel overview bitmap and 32x32 sprite chunk renderers
-│       ├── world/        # Packed TileCell model, vanilla tables, biome/marker/boss analyzer
-│       ├── discovery.rs  # World folder auto-scanner
-│       └── lib.rs        # Tauri v2 commands & state
+├── src/                  # TypeScript + Vite frontend
+├── src-tauri/src/
+│   ├── assets/           # Steam/mod discovery, .xnb / .tmod / .rawimg extractor, cache
+│   ├── parsers/          # Binary .wld (1.4.4 & 1.4.5) and GZip NBT .twld parsers
+│   ├── render/           # Parallel overview bitmap & 32x32 sprite chunk renderers
+│   ├── world/            # TileCell model, biome/marker/boss analyzer
+│   ├── discovery.rs      # World folder auto-scanner
+│   └── lib.rs            # Tauri v2 commands & state
 ├── .github/workflows/    # Windows CI build & test workflow
 ├── LICENSE               # MIT License
 └── README.md
 ```
 
----
-
-## FAQ
-
-**Is there a map viewer for Terraria Calamity Mod (`.twld`) worlds?**  
-Yes. Terra Atlas reads both vanilla `.wld` and tModLoader `.twld` files directly, so Calamity biomes (`Abyss`, `Sunken Sea`, `Sulphurous Sea`, `Brimstone Crag`, `Astral Infection`), all 6 Draedon Labs, and modded blocks render with exact sprites extracted from your local mods.
-
-**How is Terra Atlas different from TerraMap or TEdit?**  
-TerraMap and TEdit focus on vanilla `.wld` files, which leaves modded blocks and structures blank. Terra Atlas is a read-only desktop viewer built specifically for both vanilla (1.4.4 & 1.4.5) and modded tModLoader worlds, including searchable Magic Storage Heart and chest inspection.
-
-**Can Terra Atlas find Draedon Labs (including the Sunken Sea Lab) and Shimmer?**  
-Yes. It parses Calamity's `MiscWorldStateSystem` lab coordinates to pin all 6 Draedon Labs automatically and reveals the full world without fog of war so you can locate the Aether/Shimmer, Dungeon, Temple, hives, and Planetoids immediately.
-
-**Does Terra Atlas modify my world or bundle copyrighted game assets?**  
-No. It is strictly read-only and extracts sprites dynamically from your own locally installed Terraria and tModLoader mods.
+</details>
 
 ---
 
-## License
-
-Released under the [MIT License](LICENSE).
+*Unofficial fan-made tool — not affiliated with Re-Logic, tModLoader, Calamity Mod, or Magic Storage. Released under the [MIT License](LICENSE).*
