@@ -1,348 +1,140 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Terra Atlas — Calamity Mod &amp; tModLoader World Map Viewer</title>
-  <meta name="description" content="Free open-source Calamity Mod map viewer for Windows. Reads Terraria 1.4.4, 1.4.5, and tModLoader (.twld) worlds with no fog, exact sprites, Draedon Labs, Shimmer, and Magic Storage search." />
-  <link rel="canonical" href="https://steveharianto.github.io/terra-atlas/" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terra Atlas — Calamity Mod &amp; tModLoader map viewer</title>
+<meta name="description" content="A free Windows map viewer for Terraria worlds, including tModLoader and Calamity Mod (.twld). Shows the whole map with real sprites, Draedon Labs, chests and Magic Storage.">
+<link rel="canonical" href="https://steveharianto.github.io/terra-atlas/">
+<meta property="og:title" content="Terra Atlas — Calamity Mod &amp; tModLoader map viewer">
+<meta property="og:description" content="Free Windows map viewer for Terraria, tModLoader and Calamity worlds.">
+<meta property="og:image" content="https://steveharianto.github.io/terra-atlas/screenshots/app-overview.png">
+<meta property="og:url" content="https://steveharianto.github.io/terra-atlas/">
+<meta name="twitter:card" content="summary_large_image">
 
-  <meta property="og:title" content="Terra Atlas — Calamity Mod &amp; tModLoader World Map Viewer" />
-  <meta property="og:description" content="View your entire Terraria, tModLoader &amp; Calamity world (.wld + .twld) with exact sprites, Draedon Labs, Shimmer, and Magic Storage inspection." />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://steveharianto.github.io/terra-atlas/" />
-  <meta property="og:image" content="https://steveharianto.github.io/terra-atlas/screenshots/app-overview.png" />
-
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Terra Atlas — Calamity Mod &amp; tModLoader World Map Viewer" />
-  <meta name="twitter:description" content="Read-only desktop map viewer for Terraria 1.4.4, 1.4.5, and Calamity Mod (.twld) worlds." />
-  <meta name="twitter:image" content="https://steveharianto.github.io/terra-atlas/screenshots/app-overview.png" />
-
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "SoftwareApplication",
-        "name": "Terra Atlas",
-        "operatingSystem": "Windows 10/11 (x64)",
-        "applicationCategory": "GameApplication",
-        "description": "Free open-source desktop world map viewer for Terraria (1.4.4 & 1.4.5), tModLoader (.twld), Calamity Mod, and Magic Storage.",
-        "url": "https://steveharianto.github.io/terra-atlas/",
-        "downloadUrl": "https://github.com/steveharianto/terra-atlas/releases/latest",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Terra Atlas",
+      "operatingSystem": "Windows",
+      "applicationCategory": "GameApplication",
+      "url": "https://steveharianto.github.io/terra-atlas/",
+      "downloadUrl": "https://github.com/steveharianto/terra-atlas/releases/latest",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is there a map viewer for Calamity Mod worlds?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Terra Atlas reads both the .wld and the tModLoader .twld file, so Calamity biomes, Draedon Labs and modded blocks show up instead of blank space." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why does TerraMap show my modded world as blank?",
+          "acceptedAnswer": { "@type": "Answer", "text": "TerraMap only reads the vanilla .wld file. Modded tiles live in the .twld file next to it, which Terra Atlas reads." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it change my world?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It only reads files. It never writes to your world." }
         }
-      },
-      {
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Is there a map viewer for Terraria Calamity Mod (.twld) worlds?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Terra Atlas reads both vanilla .wld and tModLoader .twld files directly, so Calamity biomes (Abyss, Sunken Sea, Sulphurous Sea, Brimstone Crag, Astral Infection), all 6 Draedon Labs, and modded blocks render with exact sprites extracted from your local mods."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How is Terra Atlas different from TerraMap or TEdit?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "TerraMap and TEdit focus on vanilla .wld files, which leaves modded blocks and structures blank. Terra Atlas is a read-only desktop viewer built specifically for both vanilla (1.4.4 and 1.4.5) and modded tModLoader worlds, including searchable Magic Storage and chest inspection."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can Terra Atlas find Draedon Labs (including the Sunken Sea Lab) and Shimmer?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. All 6 Draedon Labs are pinned automatically, and the entire map is revealed without fog of war so you can locate the Aether/Shimmer, Dungeon, Temple, hives, and Planetoids immediately."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Is Terra Atlas safe for my world save?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Terra Atlas is strictly read-only and never modifies .wld or .twld files. No copyrighted game assets, mod assets, or world saves are bundled."
-            }
-          }
-        ]
-      }
-    ]
+      ]
+    }
+  ]
+}
+</script>
+
+<style>
+  body {
+    margin: 0;
+    background: #12141a;
+    color: #d8dbe2;
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  </script>
-
-  <style>
-    :root {
-      --bg: #0c1019;
-      --surface: #141b29;
-      --border: #253047;
-      --text: #eef2f9;
-      --muted: #a4b0c7;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --gold: #f4c95d;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
-    }
-    .wrap { max-width: 1020px; margin: 0 auto; padding: 0 1.25rem; }
-
-    header {
-      padding: 4.5rem 0 3rem;
-      text-align: center;
-    }
-    .eyebrow {
-      display: inline-block;
-      font-size: 0.78rem;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--gold);
-      background: rgba(244, 201, 93, 0.1);
-      border: 1px solid rgba(244, 201, 93, 0.28);
-      padding: 0.28rem 0.7rem;
-      border-radius: 999px;
-      margin-bottom: 1.2rem;
-    }
-    h1 {
-      font-size: clamp(2.1rem, 4.5vw, 3.2rem);
-      font-weight: 700;
-      letter-spacing: -0.025em;
-      line-height: 1.12;
-      margin-bottom: 1rem;
-    }
-    .lead {
-      max-width: 640px;
-      margin: 0 auto 2rem;
-      font-size: 1.08rem;
-      color: var(--muted);
-    }
-    .cta-row {
-      display: flex;
-      gap: 0.75rem;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      padding: 0.78rem 1.4rem;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.96rem;
-      text-decoration: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-    }
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-    }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-secondary:hover { border-color: #425377; }
-    .note {
-      margin-top: 0.9rem;
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-
-    section { padding: 2.5rem 0; }
-    h2 {
-      font-size: 1.45rem;
-      font-weight: 700;
-      letter-spacing: -0.015em;
-      margin-bottom: 1.25rem;
-    }
-
-    .shots {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 1rem;
-    }
-    figure {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-    }
-    figure img {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-    figcaption {
-      padding: 0.7rem 0.95rem;
-      font-size: 0.86rem;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-    }
-
-    .features {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 1rem;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.15rem 1.2rem;
-    }
-    .card h3 { font-size: 1rem; margin-bottom: 0.35rem; }
-    .card p { font-size: 0.9rem; color: var(--muted); }
-
-    .steps {
-      list-style: none;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 1rem;
-      counter-reset: s;
-    }
-    .steps li {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.15rem 1.2rem;
-      font-size: 0.92rem;
-      color: var(--muted);
-    }
-    .steps li strong { display: block; color: var(--text); margin-bottom: 0.3rem; }
-
-    .faq { display: flex; flex-direction: column; gap: 0.8rem; }
-    .faq-item {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.05rem 1.2rem;
-    }
-    .faq-item h3 { font-size: 0.98rem; margin-bottom: 0.3rem; }
-    .faq-item p { font-size: 0.92rem; color: var(--muted); }
-
-    footer {
-      border-top: 1px solid var(--border);
-      margin-top: 2rem;
-      padding: 2rem 0 3rem;
-      text-align: center;
-      font-size: 0.84rem;
-      color: var(--muted);
-    }
-    footer a { color: var(--text); }
-  </style>
+  main { max-width: 760px; margin: 0 auto; padding: 56px 20px 80px; }
+  h1 { font-size: 28px; margin: 0 0 6px; color: #fff; }
+  h2 { font-size: 18px; margin: 48px 0 12px; color: #fff; }
+  p { margin: 0 0 14px; }
+  a { color: #7fb4ff; }
+  code { font: 14px ui-monospace, Consolas, monospace; color: #e6c07b; }
+  .sub { color: #8b91a0; margin-bottom: 24px; }
+  .dl {
+    display: inline-block;
+    background: #2f6fde;
+    color: #fff;
+    text-decoration: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    font-weight: 600;
+  }
+  .dl:hover { background: #2760c4; }
+  .meta { color: #8b91a0; font-size: 14px; margin-top: 10px; }
+  img { width: 100%; border: 1px solid #262a35; border-radius: 4px; display: block; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  ul, ol { padding-left: 20px; margin: 0; }
+  li { margin-bottom: 6px; }
+  dt { color: #fff; font-weight: 600; margin-top: 16px; }
+  dd { margin: 4px 0 0; color: #b4b9c5; }
+  footer { margin-top: 64px; font-size: 13px; color: #6b7180; }
+  @media (max-width: 600px) { .pair { grid-template-columns: 1fr; } }
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <span class="eyebrow">Free &amp; Open Source &middot; Windows x64</span>
-      <h1>Terra Atlas — Calamity Mod &amp; tModLoader World Map Viewer</h1>
-      <p class="lead">
-        Explore your entire Terraria 1.4.4, 1.4.5, and modded <code>.twld</code> world with no fog of war. Exact sprites, all 6 Draedon Labs, Shimmer, chests, and Magic Storage search.
-      </p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/steveharianto/terra-atlas/releases/latest">Download for Windows</a>
-        <a class="btn btn-secondary" href="https://github.com/steveharianto/terra-atlas">View on GitHub</a>
-      </div>
-      <p class="note">Read-only &mdash; never edits your save files. Extracts sprites locally from your own installed game and mods.</p>
-    </header>
+<main>
 
-    <section>
-      <h2>Screenshots</h2>
-      <div class="shots">
-        <figure>
-          <img src="screenshots/app-overview.png" alt="Terra Atlas full world overview showing Calamity biomes and markers" loading="eager" />
-          <figcaption>Full world overview with Calamity biomes and fixed markers</figcaption>
-        </figure>
-        <figure>
-          <img src="screenshots/sprites-base.png" alt="Zoomed-in exact sprites showing Spawn Base and Magic Storage" loading="lazy" />
-          <figcaption>Zoomed-in exact sprites with Magic Storage Heart inspection</figcaption>
-        </figure>
-        <figure>
-          <img src="screenshots/sprites-lab.png" alt="Calamity Mod Draedon Planetoid Lab rendered with exact sprites" loading="lazy" />
-          <figcaption>Calamity Mod Planetoid Lab with real mod sprites</figcaption>
-        </figure>
-        <figure>
-          <img src="screenshots/overview-vanilla.png" alt="Terraria 1.4.5 vanilla Large world overview" loading="lazy" />
-          <figcaption>Terraria 1.4.5 (v329) vanilla Large world support</figcaption>
-        </figure>
-      </div>
-    </section>
+  <h1>Terra Atlas</h1>
+  <p class="sub">A map viewer for Terraria worlds — including tModLoader and Calamity.</p>
 
-    <section>
-      <h2>Built for Modded Worlds</h2>
-      <div class="features">
-        <div class="card">
-          <h3>Reads <code>.twld</code> Natively</h3>
-          <p>Shows Calamity biomes (Abyss, Sunken Sea, Sulphurous Sea, Brimstone Crag, Astral Infection) and modded tiles instead of blank gaps.</p>
-        </div>
-        <div class="card">
-          <h3>Find Labs &amp; Shimmer</h3>
-          <p>Automatically pins all 6 Draedon Labs, Spawn, Dungeon, Temple, Hives, Plantera's Bulbs, Altars, and Planetoids.</p>
-        </div>
-        <div class="card">
-          <h3>Magic Storage &amp; Chests</h3>
-          <p>Search every chest and Magic Storage network by item name or mod with icons, stacks, and prefixes.</p>
-        </div>
-        <div class="card">
-          <h3>1.4.4 &amp; 1.4.5 Ready</h3>
-          <p>Automatically detects vanilla 1.4.4 (v279), 1.4.5 (v329), and tModLoader world formats.</p>
-        </div>
-      </div>
-    </section>
+  <a class="dl" href="https://github.com/steveharianto/terra-atlas/releases/latest">Download for Windows</a>
+  <p class="meta">Free · open source · <a href="https://github.com/steveharianto/terra-atlas">GitHub</a></p>
 
-    <section>
-      <h2>How to Use</h2>
-      <ol class="steps">
-        <li><strong>1. Download</strong>Grab the Windows installer from GitHub Releases and launch Terra Atlas.</li>
-        <li><strong>2. Open Your World</strong>Pick an auto-detected world or drop any <code>.wld</code> file onto the window (matching <code>.twld</code> loads automatically).</li>
-        <li><strong>3. Explore</strong>Pan and zoom with no fog, jump to biomes or labs, and search chests or Magic Storage.</li>
-      </ol>
-    </section>
-
-    <section id="faq">
-      <h2>FAQ</h2>
-      <div class="faq">
-        <div class="faq-item">
-          <h3>Is there a map viewer for Terraria Calamity Mod (.twld) worlds?</h3>
-          <p>Yes. Terra Atlas reads both vanilla <code>.wld</code> and tModLoader <code>.twld</code> files directly, rendering Calamity biomes, Draedon Labs, and modded blocks with sprites from your local mods.</p>
-        </div>
-        <div class="faq-item">
-          <h3>How is Terra Atlas different from TerraMap or TEdit?</h3>
-          <p>TerraMap and TEdit focus on vanilla <code>.wld</code> files, leaving modded tiles and structures blank. Terra Atlas is a read-only desktop viewer built for both vanilla (1.4.4 &amp; 1.4.5) and modded tModLoader worlds, including searchable Magic Storage and chest inspection.</p>
-        </div>
-        <div class="faq-item">
-          <h3>Can Terra Atlas find Draedon Labs (including the Sunken Sea Lab) and Shimmer?</h3>
-          <p>Yes. All 6 Draedon Labs are pinned automatically, and the entire map is revealed without fog of war so you can locate the Aether/Shimmer, Dungeon, Temple, hives, and Planetoids immediately.</p>
-        </div>
-        <div class="faq-item">
-          <h3>Is it safe for my world save?</h3>
-          <p>Yes. Terra Atlas is strictly read-only and never edits <code>.wld</code> or <code>.twld</code> files. No copyrighted game assets, mod assets, or world saves are bundled.</p>
-        </div>
-      </div>
-    </section>
-
-    <footer>
-      <p>
-        <a href="https://github.com/steveharianto/terra-atlas">GitHub</a> &middot;
-        <a href="https://github.com/steveharianto/terra-atlas/releases/latest">Releases</a> &middot;
-        MIT License
-      </p>
-      <p style="margin-top:0.45rem;">Unofficial fan-made tool &mdash; not affiliated with Re-Logic, tModLoader, Calamity Mod, or Magic Storage.</p>
-    </footer>
+  <img src="screenshots/app-overview.png" alt="Terra Atlas showing a full Calamity world" style="margin-top:32px">
+  <div class="pair">
+    <img src="screenshots/sprites-lab.png" alt="Draedon Lab zoomed in">
+    <img src="screenshots/sprites-base.png" alt="Base with Magic Storage zoomed in">
   </div>
+
+  <h2>Why I made it</h2>
+  <p>TerraMap is great, but it only reads the <code>.wld</code> file. In a modded world, everything a mod adds is stored in the <code>.twld</code> file, so it shows up as empty space. I wanted to see my Calamity world properly, so I wrote this.</p>
+
+  <h2>What it shows</h2>
+  <ul>
+    <li>The whole map, no fog</li>
+    <li>Modded blocks with their real sprites, loaded from your own game files</li>
+    <li>Calamity biomes and all 6 Draedon Labs</li>
+    <li>Spawn, Dungeon, Temple, Shimmer, altars, bulbs and other landmarks</li>
+    <li>Chest and Magic Storage contents, searchable</li>
+  </ul>
+  <p style="margin-top:14px">Works with Terraria 1.4.4 and 1.4.5.</p>
+
+  <h2>How to use it</h2>
+  <ol>
+    <li>Download and run it.</li>
+    <li>Pick your world from the list, or drag a <code>.wld</code> file in.</li>
+  </ol>
+  <p style="margin-top:14px">Windows may warn you because the app isn't signed. Click <em>More info → Run anyway</em>.</p>
+
+  <h2>Questions</h2>
+  <dl>
+    <dt>Is there a map viewer for Calamity Mod worlds?</dt>
+    <dd>Yes, this one. It reads the <code>.twld</code> file, so Calamity content actually shows up.</dd>
+
+    <dt>Does it change my world?</dt>
+    <dd>No. It only reads files.</dd>
+
+    <dt>Found a bug or a missing tile?</dt>
+    <dd><a href="https://github.com/steveharianto/terra-atlas/issues">Open an issue</a> — feedback is very welcome.</dd>
+  </dl>
+
+  <footer>
+    Made by <a href="https://steveharianto.github.io">Steven Harianto</a>. Not affiliated with Re-Logic, tModLoader or the Calamity Mod team.
+  </footer>
+
+</main>
 </body>
 </html>
